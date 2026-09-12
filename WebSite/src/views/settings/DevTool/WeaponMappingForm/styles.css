@@ -43,6 +43,23 @@
   min-width: 220px;
 }
 
+/* Steam 收藏品多选 */
+.steam-collection-group {
+  align-items: center;
+}
+
+.steam-collection-select {
+  min-width: 320px;
+  max-width: 460px;
+}
+
+.steam-done-tag {
+  float: right;
+  margin-left: 1rem;
+  color: var(--accent-green);
+  font-size: 0.75rem;
+}
+
 /* Steam 采集：断点输入框与说明文字 */
 .steam-label {
   color: var(--text-secondary);

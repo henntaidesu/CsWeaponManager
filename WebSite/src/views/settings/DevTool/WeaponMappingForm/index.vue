@@ -84,6 +84,67 @@
         </el-button>
       </div>
 
+      <!-- Steam收藏品：多选后台采集，已采完的会被记录、不必再采 -->
+      <div class="control-group steam-collection-group">
+        <el-select
+          v-model="steamSelectedTags"
+          multiple
+          filterable
+          collapse-tags
+          collapse-tags-tooltip
+          :max-collapse-tags="3"
+          placeholder="选择收藏品（可多选、可搜索）"
+          class="steam-collection-select"
+          :disabled="isSteamRunning"
+        >
+          <el-option
+            v-for="item in steamFilterOptions"
+            :key="item.tag"
+            :label="item.name"
+            :value="item.tag"
+          >
+            <span>{{ item.name }}</span>
+            <span v-if="item.status === 'done'" class="steam-done-tag">
+              已完成 {{ item.fetched_count }}/{{ item.total_count }}
+            </span>
+          </el-option>
+        </el-select>
+
+        <el-button
+          type="success"
+          @click="startSteamSelectedFilters"
+          :disabled="isSteamRunning || !steamSelectedTags.length"
+        >
+          采集选中收藏品{{ steamSelectedTags.length ? `（${steamSelectedTags.length}）` : '' }}
+        </el-button>
+
+        <el-button
+          type="primary"
+          plain
+          @click="syncSteamFilters"
+          :loading="isSyncingSteamFilters"
+          :disabled="isSteamRunning"
+        >
+          {{ isSyncingSteamFilters ? '同步中...' : '同步收藏品列表' }}
+        </el-button>
+
+        <el-button
+          type="warning"
+          plain
+          @click="resetSteamFilters"
+          :disabled="isSteamRunning || !steamSelectedTags.length"
+        >
+          重置为待采
+        </el-button>
+
+        <el-checkbox v-model="steamHideDone" :disabled="isSteamRunning">隐藏已完成</el-checkbox>
+
+        <span class="steam-hint">
+          共 {{ steamFilters.length }} 项，已完成 {{ steamDoneCount }} 项。
+          采完的收藏品会记录下来，下次不必重复获取；列表为空时先点「同步收藏品列表」
+        </span>
+      </div>
+
       <!-- Steam饰品映射ID（爬虫端后台采集，classid / instanceid） -->
       <div class="control-group">
         <el-button

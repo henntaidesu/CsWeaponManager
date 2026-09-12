@@ -266,12 +266,6 @@
   gap: 10px;
 }
 
-.database-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 /* 筛选功能 */
 .filter-container {
   display: flex;
@@ -399,6 +393,31 @@
   font-weight: 600;
 }
 
+/* 数据库后端 / 迁移卡片：左右两栏布局，备份数据放在右侧 */
+.db-backend-columns {
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.db-backend-col {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.db-backup-col {
+  border-left: 1px solid var(--border-default);
+  padding-left: 32px;
+}
+
+.db-backup-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
 /* 数据库后端 / 迁移卡片中的提示条 —— Element Plus 默认是浅色底，改为深色主题配色 */
 .db-backend :deep(.el-alert) {
   background-color: var(--bg-tertiary);
@@ -432,12 +451,12 @@
 }
 
 .db-check-detail {
-  margin: 0;
+  margin: 8px 0 0;
   font-family: inherit;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 320px;
+  max-height: 260px;
   overflow-y: auto;
 }

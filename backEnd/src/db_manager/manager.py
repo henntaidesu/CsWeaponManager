@@ -13,7 +13,7 @@ from .youpin.model import YyypBuyModel, YyypSellModel, YyypLentModel, YyypMessag
 from .BUFF.model import BuffLentModel, BuffMessageboxModel
 from .csfloat.model import CsFloatBuyModel, CsFloatSellModel
 from .igxe.model import IgxeMessageboxModel, IgxeProductModel
-from .steam.model import SteamMarketModel, SteamInventoryHistoryModel, SteamInventoryHistoryIndexModel, SteamInventoryModel, SteamStockComponentsModel, UserInventoryMiningModel
+from .steam.model import SteamMarketModel, SteamInventoryHistoryModel, SteamInventoryHistoryIndexModel, SteamInventoryModel, SteamStockComponentsModel, UserInventoryMiningModel, SteamCollectFilterModel
 
 
 class DBManager:
@@ -58,6 +58,7 @@ class DBManager:
             SteamInventoryModel,
             SteamStockComponentsModel,
             UserInventoryMiningModel,
+            SteamCollectFilterModel,  # Steam市场筛选项与采集进度表
 
             # CSFloat 表
             CsFloatBuyModel,

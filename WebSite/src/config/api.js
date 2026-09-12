@@ -357,6 +357,7 @@ export const API_CONFIG = {
     STEAM_START_HASH_NAME_LIST_TASK: '/spiderApiV2/src/web_site/steam/units/market/hash_name/startSteamHashNameListTask',  // 后台采集Steam全量hash_name名单
     STEAM_MAPPING_TASK_STATUS: '/spiderApiV2/src/web_site/steam/units/market/hash_name/getSteamMappingTaskStatus',  // 查询Steam映射采集任务状态
     STEAM_STOP_MAPPING_TASK: '/spiderApiV2/src/web_site/steam/units/market/hash_name/stopSteamMappingTask',  // 停止Steam映射采集任务
+    STEAM_SYNC_MARKET_FILTERS: '/spiderApiV2/src/web_site/steam/units/market/hash_name/syncSteamMarketFilters',  // 同步Steam市场筛选维度（收藏品等）
     STEAM_SEARCH_RENAME: '/spiderApiV2/src/web_site/steam/units/mining/search_rename/searchRenameWeapon',  // Steam 改名饰品搜索
     STEAM_BUY_MARKET_ITEM: '/spiderApiV2/src/web_site/steam/units/market/buy/buyMarketItem',  // Steam 市场购买物品
 
@@ -547,6 +548,8 @@ export const API_CONFIG = {
 
     // DevTools筛选数据（V2 API）
     DEV_TOOLS_V2_STEAM_ACCOUNTS: '/backENDV2/src/use_webside/settings/dev_tools/units/filters/getSteamAccounts',
+    DEV_TOOLS_V2_STEAM_COLLECT_FILTERS: '/backENDV2/src/use_webside/settings/dev_tools/units/steam/getCollectFilters',  // Steam采集筛选项列表
+    DEV_TOOLS_V2_STEAM_RESET_FILTERS: '/backENDV2/src/use_webside/settings/dev_tools/units/steam/resetCollectFilters',  // 重置Steam筛选项为待采
     DEV_TOOLS_V2_GET_CONFIG_ACCOUNTS: '/backENDV2/src/use_webside/settings/dev_tools/units/filters/getConfigAccounts',
 
     
@@ -733,6 +736,8 @@ export const API_CONFIG = {
     DB_MANAGER_TEST_MYSQL: '/backENDV2/src/use_webside/settings/database_manager/units/data/testMysql',
     DB_MANAGER_MIGRATE_TO_MYSQL: '/backENDV2/src/use_webside/settings/database_manager/units/data/migrateToMysql',
     DB_MANAGER_MIGRATE_TO_SQLITE: '/backENDV2/src/use_webside/settings/database_manager/units/data/migrateToSqlite',
+    DB_MANAGER_BACKUP_TO_MYSQL: '/backENDV2/src/use_webside/settings/database_manager/units/data/backupToMysql',
+    DB_MANAGER_GET_BACKUP_CONFIG: '/backENDV2/src/use_webside/settings/database_manager/units/data/getBackupConfig',
 
     // 版本更新相关
 
@@ -1136,6 +1141,7 @@ export const apiUrls = {
   steamStartHashNameListTask: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_START_HASH_NAME_LIST_TASK),
   steamMappingTaskStatus: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_MAPPING_TASK_STATUS),
   steamStopMappingTask: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_STOP_MAPPING_TASK),
+  steamSyncMarketFilters: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_SYNC_MARKET_FILTERS),
   steamMineInventory: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_MINE_INVENTORY),
   steamCancelMining: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.STEAM_CANCEL_MINING),
 
@@ -1355,6 +1361,8 @@ export const apiUrls = {
   dbManagerTestMysql: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_TEST_MYSQL),
   dbManagerMigrateToMysql: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_MIGRATE_TO_MYSQL),
   dbManagerMigrateToSqlite: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_MIGRATE_TO_SQLITE),
+  dbManagerBackupToMysql: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_BACKUP_TO_MYSQL),
+  dbManagerGetBackupConfig: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_GET_BACKUP_CONFIG),
 
   
 
@@ -1377,6 +1385,8 @@ export const apiUrls = {
 
   // DevTools 筛选数据（V2 API）
   devToolsSteamAccounts: () => getApiUrl(API_CONFIG.ENDPOINTS.DEV_TOOLS_V2_STEAM_ACCOUNTS),
+  steamCollectFilters: (facet) => getApiUrl(API_CONFIG.ENDPOINTS.DEV_TOOLS_V2_STEAM_COLLECT_FILTERS) + (facet ? `?facet=${encodeURIComponent(facet)}` : ''),
+  steamResetCollectFilters: () => getApiUrl(API_CONFIG.ENDPOINTS.DEV_TOOLS_V2_STEAM_RESET_FILTERS),
   devToolsConfigAccounts: (key1) => getApiUrl(API_CONFIG.ENDPOINTS.DEV_TOOLS_V2_GET_CONFIG_ACCOUNTS) + (key1 ? `?key1=${encodeURIComponent(key1)}&key2=config` : ''),
 
 

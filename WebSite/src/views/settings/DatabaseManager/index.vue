@@ -57,122 +57,144 @@
             <el-card class="info-card" style="margin-top: 20px;">
               <template #header>
                 <div class="card-header">
-                  <span>数据库后端 / 迁移</span>
+                  <span>数据库配置</span>
                   <el-tag :type="activeBackend === 'mysql' ? 'warning' : 'success'">
                     当前生效：{{ activeBackend === 'mysql' ? 'MySQL' : 'SQLite' }}
                   </el-tag>
                 </div>
               </template>
               <div class="db-backend" v-loading="dbConfigLoading">
-                <el-form label-width="100px">
-                  <el-form-item label="数据库类型">
-                    <el-radio-group v-model="dbType">
-                      <el-radio-button label="sqlite">SQLite（默认）</el-radio-button>
-                      <el-radio-button label="mysql">MySQL</el-radio-button>
-                    </el-radio-group>
-                  </el-form-item>
+                <div class="db-backend-columns">
+                  <div class="db-backend-col">
+                    <el-form label-width="100px">
+                      <el-form-item label="数据库类型">
+                        <el-radio-group v-model="dbType">
+                          <el-radio-button label="sqlite">SQLite（默认）</el-radio-button>
+                          <el-radio-button label="mysql">MySQL</el-radio-button>
+                        </el-radio-group>
+                      </el-form-item>
 
-                  <template v-if="dbType === 'mysql'">
-                    <el-form-item label="主机地址">
-                      <el-input v-model="mysqlForm.host" placeholder="127.0.0.1" style="max-width: 360px;" />
-                    </el-form-item>
-                    <el-form-item label="端口">
-                      <el-input v-model.number="mysqlForm.port" placeholder="3306" style="max-width: 200px;" />
-                    </el-form-item>
-                    <el-form-item label="用户名">
-                      <el-input v-model="mysqlForm.user" placeholder="root" style="max-width: 360px;" />
-                    </el-form-item>
-                    <el-form-item label="密码">
-                      <el-input
-                        v-model="mysqlForm.password"
-                        type="password"
-                        show-password
-                        :placeholder="mysqlHasPassword ? '已保存密码，留空则不修改' : '请输入密码'"
-                        style="max-width: 360px;"
-                      />
-                    </el-form-item>
-                    <el-form-item label="数据库名">
-                      <el-input v-model="mysqlForm.database" placeholder="csweaponmanager" style="max-width: 360px;" />
-                    </el-form-item>
-                  </template>
-                </el-form>
+                      <template v-if="dbType === 'mysql'">
+                        <el-form-item label="主机地址">
+                          <el-input v-model="mysqlForm.host" style="max-width: 360px;" />
+                        </el-form-item>
+                        <el-form-item label="端口">
+                          <el-input v-model.number="mysqlForm.port" style="max-width: 200px;" />
+                        </el-form-item>
+                        <el-form-item label="用户名">
+                          <el-input
+                            v-model="mysqlForm.user"
+                            autocomplete="off"
+                            style="max-width: 360px;"
+                          />
+                        </el-form-item>
+                        <el-form-item label="密码">
+                          <el-input
+                            v-model="mysqlForm.password"
+                            type="password"
+                            show-password
+                            autocomplete="new-password"
+                            style="max-width: 360px;"
+                          />
+                        </el-form-item>
+                        <el-form-item label="数据库名">
+                          <el-input v-model="mysqlForm.database" style="max-width: 360px;" />
+                        </el-form-item>
+                      </template>
+                    </el-form>
 
-                <div class="db-backend-actions">
-                  <el-button
-                    v-if="dbType === 'mysql'"
-                    @click="testMysqlConnection"
-                    :loading="testingMysql"
-                  >
-                    <el-icon><Tools /></el-icon>
-                    测试连接
-                  </el-button>
-                  <el-button type="primary" @click="saveDbConfig" :loading="savingDbConfig">
-                    保存并切换
-                  </el-button>
-                  <el-button
-                    type="warning"
-                    @click="migrateToMysql"
-                    :loading="migratingToMysql"
-                    :disabled="activeBackend === 'mysql'"
-                  >
-                    迁移到 MySQL
-                  </el-button>
-                  <el-button
-                    type="success"
-                    @click="migrateToSqlite"
-                    :loading="migratingToSqlite"
-                    :disabled="activeBackend !== 'mysql'"
-                  >
-                    迁移到 SQLite
-                  </el-button>
+                    <div class="db-backend-actions">
+                      <el-button
+                        v-if="dbType === 'mysql'"
+                        @click="testMysqlConnection"
+                        :loading="testingMysql"
+                      >
+                        <el-icon><Tools /></el-icon>
+                        测试连接
+                      </el-button>
+                      <el-button type="primary" @click="saveDbConfig" :loading="savingDbConfig">
+                        保存并切换
+                      </el-button>
+                      <el-button
+                        type="warning"
+                        @click="migrateToMysql"
+                        :loading="migratingToMysql"
+                        :disabled="activeBackend === 'mysql'"
+                      >
+                        迁移到 MySQL
+                      </el-button>
+                      <el-button
+                        type="success"
+                        @click="migrateToSqlite"
+                        :loading="migratingToSqlite"
+                        :disabled="activeBackend !== 'mysql'"
+                      >
+                        迁移到 SQLite
+                      </el-button>
+                    </div>
+                  </div>
+
+                  <div class="db-backend-col db-backup-col">
+                    <div class="db-backup-title">备份数据</div>
+                    <template v-if="activeBackend === 'sqlite'">
+                      <p style="color: var(--text-secondary); font-size: 13px; margin: 0 0 12px;">
+                        当前使用 SQLite，备份将直接复制数据库文件到同目录下，并在文件名中附加备份日期时间。
+                      </p>
+                      <el-button type="success" @click="backupDatabase" :loading="backupLoading">
+                        <el-icon><FolderAdd /></el-icon>
+                        备份数据
+                      </el-button>
+                    </template>
+                    <template v-else>
+                      <el-form label-width="100px">
+                        <el-form-item label="目标主机">
+                          <el-input v-model="backupMysqlForm.host" style="max-width: 360px;" />
+                        </el-form-item>
+                        <el-form-item label="端口">
+                          <el-input v-model.number="backupMysqlForm.port" style="max-width: 200px;" />
+                        </el-form-item>
+                        <el-form-item label="用户名">
+                          <el-input
+                            v-model="backupMysqlForm.user"
+                            autocomplete="off"
+                            style="max-width: 360px;"
+                          />
+                        </el-form-item>
+                        <el-form-item label="密码">
+                          <el-input
+                            v-model="backupMysqlForm.password"
+                            type="password"
+                            show-password
+                            autocomplete="new-password"
+                            style="max-width: 360px;"
+                          />
+                        </el-form-item>
+                        <el-form-item label="数据库名">
+                          <el-input v-model="backupMysqlForm.database" style="max-width: 360px;" />
+                        </el-form-item>
+                      </el-form>
+                      <el-button type="success" @click="backupToMysql" :loading="backingUpToMysql">
+                        <el-icon><FolderAdd /></el-icon>
+                        增量备份到 MySQL
+                      </el-button>
+                    </template>
+                  </div>
                 </div>
+
                 <el-alert
                   v-if="dbCheckResult"
                   :type="dbCheckResult.type"
+                  :title="dbCheckResult.text.split('\n')[0]"
                   :closable="true"
                   show-icon
-                  style="margin-top: 12px;"
+                  style="margin-top: 20px;"
                   @close="dbCheckResult = null"
                 >
-                  <pre class="db-check-detail">{{ dbCheckResult.text }}</pre>
+                  <pre
+                    v-if="dbCheckResult.text.includes('\n')"
+                    class="db-check-detail"
+                  >{{ dbCheckResult.text.split('\n').slice(1).join('\n') }}</pre>
                 </el-alert>
-                <el-alert
-                  type="info"
-                  :closable="false"
-                  show-icon
-                  style="margin-top: 12px;"
-                  title="说明：连接参数保存在基础 SQLite 的 config 表中。「保存并切换」仅切换后端不迁移数据；「迁移」会复制全部数据到目标库并设为默认。迁移到 MySQL 成功后，本地 SQLite 只保留 config 配置表，其余数据会被清空并回收磁盘空间。"
-                />
-              </div>
-            </el-card>
-
-            <el-card class="info-card" style="margin-top: 20px;">
-              <template #header>
-                <div class="card-header">
-                  <span>数据库操作</span>
-                </div>
-              </template>
-              <div class="database-actions">
-                <el-button type="success" @click="backupDatabase" :loading="backupLoading">
-                  <el-icon><FolderAdd /></el-icon>
-                  备份数据库
-                </el-button>
-                <el-button type="primary" @click="downloadDatabase" :loading="downloadLoading">
-                  <el-icon><Download /></el-icon>
-                  下载数据库
-                </el-button>
-                <el-button type="warning" @click="showRestoreDialog">
-                  <el-icon><Upload /></el-icon>
-                  恢复数据库
-                </el-button>
-                <el-button type="info" @click="optimizeDatabase" :loading="optimizeLoading">
-                  <el-icon><Tools /></el-icon>
-                  优化数据库
-                </el-button>
-                <el-button type="danger" @click="vacuumDatabase" :loading="vacuumLoading">
-                  <el-icon><MagicStick /></el-icon>
-                  清理数据库
-                </el-button>
               </div>
             </el-card>
 
@@ -643,45 +665,6 @@
       </template>
     </el-dialog>
 
-    <!-- 恢复数据库对话框 -->
-    <el-dialog v-model="restoreDialogVisible" title="恢复数据库" width="500px">
-      <el-alert
-        title="警告"
-        type="warning"
-        description="恢复数据库将覆盖当前数据库，此操作不可逆！请确保已备份当前数据。"
-        :closable="false"
-        style="margin-bottom: 20px;"
-      />
-      <el-upload
-        ref="uploadRef"
-        :auto-upload="false"
-        :limit="1"
-        accept=".db,.sqlite,.sqlite3"
-        :on-change="handleFileChange"
-      >
-        <el-button type="primary">
-          <el-icon><Upload /></el-icon>
-          选择备份文件
-        </el-button>
-        <template #tip>
-          <div class="el-upload__tip">
-            只能上传 .db / .sqlite / .sqlite3 文件
-          </div>
-        </template>
-      </el-upload>
-      <div v-if="restoreFile" style="margin-top: 15px;">
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="文件名">{{ restoreFile.name }}</el-descriptions-item>
-          <el-descriptions-item label="文件大小">{{ formatSize(restoreFile.size) }}</el-descriptions-item>
-        </el-descriptions>
-      </div>
-      <template #footer>
-        <el-button @click="restoreDialogVisible = false">取消</el-button>
-        <el-button type="danger" @click="confirmRestore" :disabled="!restoreFile" :loading="restoreLoading">
-          确认恢复
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -697,7 +680,7 @@ const {
   // 选中的表
   selectedTable, activeTab,
   // 数据库信息
-  databaseInfo, databaseInfoLoading, backupLoading, downloadLoading, restoreLoading, optimizeLoading, vacuumLoading, restoreDialogVisible, restoreFile,
+  databaseInfo, databaseInfoLoading, backupLoading,
   // 表数据
   tableData, tableColumns, tableStructure, tableInfo, createTableSQL, tableLoading,
   // 数据视图
@@ -715,8 +698,10 @@ const {
   // SQL 执行
   sqlStatement, sqlResult, sqlResultColumns, sqlError, sqlExecutionTime, sqlExecuting, sqlMessage, sqlExecutionDetails, sqlTotalStatements, sqlFileExecuting,
   // 数据库后端配置 / 迁移
-  dbType, activeBackend, mysqlForm, mysqlHasPassword, dbConfigLoading, testingMysql, savingDbConfig, migratingToMysql, migratingToSqlite, dbCheckResult,
+  dbType, activeBackend, mysqlForm, dbConfigLoading, testingMysql, savingDbConfig, migratingToMysql, migratingToSqlite, dbCheckResult,
   loadDbConfig, testMysqlConnection, saveDbConfig, migrateToMysql, migrateToSqlite,
+  // 备份数据
+  backupMysqlForm, backingUpToMysql, backupToMysql,
   // 计算属性
   filteredTables, filteredTableData, paginatedData,
   // 方法
@@ -726,8 +711,7 @@ const {
   executeQuery, clearQuery, formatQuery, saveQuery, confirmSaveQuery,
   showFilterDialog, addFilter, removeFilter, applyFilters, clearFilters, handleSortChange,
   loadSavedQueries, loadSavedQuery,
-  refreshDatabaseInfo, backupDatabase, downloadDatabase, showRestoreDialog, handleFileChange, confirmRestore,
-  optimizeDatabase, vacuumDatabase, truncateTable, dropTable, formatSize,
+  refreshDatabaseInfo, backupDatabase, truncateTable, dropTable, formatSize,
   executeSQL, handleExecuteSqlFile, clearSQL, formatSQL
 } = useDatabaseManager()
 </script>

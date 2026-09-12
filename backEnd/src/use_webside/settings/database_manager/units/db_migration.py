@@ -24,6 +24,12 @@ from src.db_manager.database import (
 )
 from src.db_manager.manager import get_db_manager
 from src.db_manager.migration_gate import migration_gate
+from src.db_manager.index.model import ConfigModel
+
+# 备份目标 MySQL 连接参数持久化到 config 表时使用的 key1/key2，
+# 与引导配置（_DB_CONF_KEY1='database'）区分开，互不影响
+_BACKUP_CFG_KEY1 = 'database_backup_mysql'
+_BACKUP_CFG_KEYS = ('host', 'port', 'user', 'password', 'database')
 
 _BATCH = 2000
 
@@ -676,6 +682,175 @@ def _mysql_cfg_from_request(data):
     return cfg
 
 
+def _read_backup_mysql_config():
+    """读取已保存的备份目标 MySQL 连接参数（config 表）"""
+    return {k: (ConfigModel.get_value(_BACKUP_CFG_KEY1, k, '') or '') for k in _BACKUP_CFG_KEYS}
+
+
+def _write_backup_mysql_config(cfg):
+    """把备份目标 MySQL 连接参数持久化到 config 表，供下次自动填充"""
+    for k in _BACKUP_CFG_KEYS:
+        if k not in cfg:
+            continue
+        value = cfg[k]
+        ConfigModel.set_value(_BACKUP_CFG_KEY1, k, '' if value is None else str(value), '数据库备份目标配置')
+
+
+def _backup_target_cfg_from_request(data):
+    """
+    从请求体取「备份目标」MySQL 连接参数。
+    备份目标是与当前生效后端无关的另一个库，密码为空时回退到上次保存的备份目标密码。
+    """
+    cfg = {
+        'host': (data.get('host') or '').strip(),
+        'port': data.get('port', 3306),
+        'user': (data.get('user') or '').strip(),
+        'password': data.get('password', ''),
+        'database': (data.get('database') or '').strip(),
+    }
+    if not cfg['password']:
+        saved = _read_backup_mysql_config()
+        cfg['password'] = saved.get('password', '')
+    return cfg
+
+
+def _copy_table_upsert(dm, src_conn, table_name, target_columns, pk_columns):
+    """
+    从源 MySQL 流式读取一张表，upsert 写入目标 MySQL（dm 已指向目标）。
+
+    与 _copy_table 的整表覆盖不同，这里不清空目标表：
+    - 有主键的表用 INSERT ... ON DUPLICATE KEY UPDATE，按主键增量同步新增/变更的行
+    - 没有主键的表无法判重，退化为直接 INSERT（重复运行会累加，属已知限制）
+    返回本次同步的行数。
+    """
+    if not _source_table_exists('mysql', src_conn, table_name):
+        Log().write_log(f"源库中不存在表 {table_name}，跳过备份", 'ERROR')
+        return 0
+
+    from pymysql.cursors import SSCursor
+    cursor = src_conn.cursor(SSCursor)
+    try:
+        cursor.execute(f"SELECT * FROM `{table_name}`")
+        src_cols = [d[0] for d in cursor.description] if cursor.description else []
+        src_index = {name: i for i, name in enumerate(src_cols)}
+        use_cols = [c for c in target_columns if c in src_index]
+        if not use_cols:
+            raise RuntimeError(
+                f"源表 {table_name} 与模型字段无任何同名列（源列: {src_cols[:8]}...），无法备份")
+        picks = [src_index[c] for c in use_cols]
+
+        col_sql = ', '.join(f"[{c}]" for c in use_cols)
+        placeholders = ', '.join(['?'] * len(use_cols))
+        pk_in_use = [c for c in pk_columns if c in use_cols]
+        if pk_in_use:
+            update_cols = [c for c in use_cols if c not in pk_in_use]
+            if update_cols:
+                update_sql = ', '.join(f"[{c}]=VALUES([{c}])" for c in update_cols)
+                sql = (f"INSERT INTO [{table_name}] ({col_sql}) VALUES ({placeholders}) "
+                       f"ON DUPLICATE KEY UPDATE {update_sql}")
+            else:
+                sql = f"INSERT IGNORE INTO [{table_name}] ({col_sql}) VALUES ({placeholders})"
+        else:
+            sql = f"INSERT INTO [{table_name}] ({col_sql}) VALUES ({placeholders})"
+
+        total = 0
+        while True:
+            chunk = cursor.fetchmany(_BATCH)
+            if not chunk:
+                break
+            dm.execute_many(sql, [tuple(row[i] for i in picks) for row in chunk])
+            total += len(chunk)
+        return total
+    finally:
+        try:
+            cursor.close()
+        except Exception:
+            pass
+
+
+def _do_backup_to_mysql(target_cfg):
+    """
+    执行「增量备份到另一个 MySQL 数据库」，返回 (success, message, stats)。
+    与迁移一样处于维护模式内；备份完成后始终把单例恢复到原来的后端。
+    """
+    try:
+        with _maintenance_mode('增量备份到 MySQL'):
+            return _run_backup_to_mysql(target_cfg)
+    except Exception as e:
+        Log().write_log(f"增量备份未开始: {e}", 'ERROR')
+        return False, f'备份失败: {e}', {}
+
+
+def _run_backup_to_mysql(target_cfg):
+    """备份主体（已处于维护模式内）。调用前应已完成目标库的连通性/权限检查"""
+    dm = DatabaseManager()
+    orig_type = dm.db_type
+    orig_mysql_cfg = dict(dm.mysql_config)
+    if orig_type != 'mysql':
+        raise RuntimeError('当前后端不是 MySQL，无法执行增量备份到 MySQL')
+
+    src_conn = _mysql_connect(orig_mysql_cfg, with_database=True)
+    stats = {}
+    failed = []
+    try:
+        # 把单例临时指向备份目标；与迁移不同，结束后无论成败都会切回原后端
+        dm.apply_backend('mysql', target_cfg)
+        if dm.db_type != 'mysql':
+            raise RuntimeError('无法连接到备份目标数据库，已中止备份（源数据未改动）')
+
+        for var in ('lock_wait_timeout', 'innodb_lock_wait_timeout'):
+            try:
+                dm.execute_update(f"SET SESSION {var} = {_LOCK_WAIT_TIMEOUT}")
+            except Exception as e:
+                print(f"[备份] 设置 {var} 失败（继续执行）: {e}", flush=True)
+
+        models = get_db_manager().models
+
+        # 增量备份不删表也不清空数据，缺表时按模型创建
+        print(f"[备份] 确认目标库中的 {len(models)} 张表结构", flush=True)
+        for model in models:
+            dm.last_error = ''
+            if not model.ensure_table_exists():
+                detail = dm.last_error or '未知原因，请查看后端控制台输出'
+                raise RuntimeError(f'在备份目标创建表 {model.get_table_name()} 失败：{detail}')
+
+        total = len(models)
+        for seq, model in enumerate(models, 1):
+            table_name = model.get_table_name()
+            target_columns = list(model.get_fields().keys())
+            pk_columns = [n for n, d in model.get_fields().items() if d.get('primary_key')]
+            print(f"[备份] ({seq}/{total}) {table_name} ...", flush=True)
+            try:
+                copied = _copy_table_upsert(dm, src_conn, table_name, target_columns, pk_columns)
+                stats[table_name] = copied
+                print(f"[备份] ({seq}/{total}) {table_name} 完成，同步 {copied} 行", flush=True)
+            except Exception as e:
+                Log().write_log(f"备份表 {table_name} 失败: {e}", 'ERROR')
+                print(f"[备份] ({seq}/{total}) {table_name} 失败: {e}", flush=True)
+                stats[table_name] = f"失败: {e}"
+                failed.append(table_name)
+
+        if failed:
+            raise RuntimeError('以下表备份失败：' + '、'.join(failed))
+
+        total_rows = sum(v for v in stats.values() if isinstance(v, int))
+        message = f'增量备份完成：{len(stats)} 张表，共同步 {total_rows} 行'
+        return True, message, stats
+    except Exception as e:
+        Log().write_log(f"增量备份到 MySQL 失败: {e}", 'ERROR')
+        return False, f'备份失败: {e}', stats
+    finally:
+        # 备份目标不应成为生效后端，无论成败都切回原配置
+        try:
+            dm.apply_backend(orig_type, orig_mysql_cfg if orig_type == 'mysql' else None)
+        except Exception as e:
+            Log().write_log(f"备份后恢复原数据库后端失败: {e}", 'ERROR')
+        try:
+            src_conn.close()
+        except Exception:
+            pass
+
+
 class DatabaseMigration:
     """数据库后端配置与迁移 API"""
 
@@ -825,4 +1000,55 @@ class DatabaseMigration:
             return jsonify({'success': success, 'message': message, 'stats': stats}), code
         except Exception as e:
             Log().write_log(f"迁移到 SQLite 失败: {e}", 'ERROR')
+            return jsonify({'error': str(e)}), 500
+
+    @staticmethod
+    def backup_to_mysql():
+        """
+        增量备份到另一个 MySQL 数据库（仅当前生效后端为 MySQL 时可用）。
+        body: {host, port, user, password, database}
+        只新增/更新数据，不清空目标库中已有的数据，也不影响当前生效的数据库。
+        """
+        try:
+            current = DatabaseManager()
+            if current.db_type != 'mysql':
+                return jsonify({'error': '当前后端不是 MySQL，SQLite 请使用文件备份'}), 400
+
+            cfg = _backup_target_cfg_from_request(request.json or {})
+            active_cfg = current.mysql_config
+            if (cfg['host'] == active_cfg.get('host')
+                    and int(cfg.get('port') or 3306) == int(active_cfg.get('port') or 3306)
+                    and cfg['database'] == active_cfg.get('database')):
+                return jsonify({'success': False, 'error': '备份目标不能与当前生效的数据库相同'}), 400
+
+            try:
+                _check_mysql_ready(cfg, create_db=True)
+            except MysqlCheckError as e:
+                return jsonify({'success': False, 'message': f'备份未开始: {e}'}), 400
+
+            # 连通性检查通过即记住这次的连接参数，下次打开页面自动填充
+            _write_backup_mysql_config(cfg)
+
+            success, message, stats = _do_backup_to_mysql(cfg)
+            code = 200 if success else 500
+            return jsonify({'success': success, 'message': message, 'stats': stats}), code
+        except Exception as e:
+            Log().write_log(f"增量备份到 MySQL 失败: {e}", 'ERROR')
+            return jsonify({'error': str(e)}), 500
+
+    @staticmethod
+    def get_backup_config():
+        """获取已保存的备份目标 MySQL 连接参数（出于安全不回传密码明文，仅标识是否已设置）"""
+        try:
+            cfg = _read_backup_mysql_config()
+            return jsonify({
+                'host': cfg.get('host', ''),
+                'port': cfg.get('port', '3306'),
+                'user': cfg.get('user', ''),
+                'password': '',
+                'has_password': bool(cfg.get('password')),
+                'database': cfg.get('database', ''),
+            })
+        except Exception as e:
+            Log().write_log(f"获取备份目标配置失败: {e}", 'ERROR')
             return jsonify({'error': str(e)}), 500

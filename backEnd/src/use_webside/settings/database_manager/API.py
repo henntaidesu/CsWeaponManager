@@ -45,3 +45,5 @@ database_manager_blueprint.route('/database_manager/units/data/saveDbConfig', me
 database_manager_blueprint.route('/database_manager/units/data/testMysql', methods=['POST'])(DatabaseMigration.test_mysql_connection)
 database_manager_blueprint.route('/database_manager/units/data/migrateToMysql', methods=['POST'])(DatabaseMigration.migrate_to_mysql)
 database_manager_blueprint.route('/database_manager/units/data/migrateToSqlite', methods=['POST'])(DatabaseMigration.migrate_to_sqlite)
+database_manager_blueprint.route('/database_manager/units/data/backupToMysql', methods=['POST'])(DatabaseMigration.backup_to_mysql)
+database_manager_blueprint.route('/database_manager/units/data/getBackupConfig', methods=['GET'])(DatabaseMigration.get_backup_config)

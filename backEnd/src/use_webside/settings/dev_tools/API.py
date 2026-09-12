@@ -9,6 +9,7 @@ from .units.dev_tools_adb import DevToolsAdb
 from .units.dev_tools_csqaq import DevToolsCsqaq
 from .units.dev_tools_csqaq_history import DevToolsCsqaqHistory
 from .units.dev_tools_filters import DevToolsFilters
+from .units.dev_tools_steam_filters import DevToolsSteamFilters
 
 dev_tools_blueprint = Blueprint('dev_tools_v2', __name__)
 
@@ -35,6 +36,10 @@ dev_tools_blueprint.route('/dev_tools/units/csqaq/uploadMapping', methods=['POST
 # CSQAQ 历史价格采集（SSE 流式）
 dev_tools_blueprint.route('/dev_tools/units/csqaq/fetchPriceHistory', methods=['POST'])(DevToolsCsqaqHistory.fetch_price_history)
 dev_tools_blueprint.route('/dev_tools/units/csqaq/stopFetchPriceHistory', methods=['POST'])(DevToolsCsqaqHistory.stop_fetch_price_history)
+
+# Steam 采集筛选项（收藏品等）与采集进度
+dev_tools_blueprint.route('/dev_tools/units/steam/getCollectFilters', methods=['GET'])(DevToolsSteamFilters.get_filters)
+dev_tools_blueprint.route('/dev_tools/units/steam/resetCollectFilters', methods=['POST'])(DevToolsSteamFilters.reset_filters)
 
 # 筛选数据
 dev_tools_blueprint.route('/dev_tools/units/filters/getSteamAccounts', methods=['GET'])(DevToolsFilters.get_steam_accounts)

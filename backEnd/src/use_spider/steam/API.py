@@ -10,6 +10,7 @@ from .market.API import market_spider_blueprint
 from .inventory_history.API import inventory_history_spider_blueprint
 from .inventory.API import inventory_spider_blueprint
 from .select_weapon.API import select_weapon_spider_blueprint
+from .collect_filter.API import collect_filter_spider_blueprint
 from .mining.API import mining_spider_blueprint
 
 steam_spider_blueprint = Blueprint('steam_spider', __name__)
@@ -17,4 +18,5 @@ steam_spider_blueprint.register_blueprint(market_spider_blueprint)
 steam_spider_blueprint.register_blueprint(inventory_history_spider_blueprint)
 steam_spider_blueprint.register_blueprint(inventory_spider_blueprint)
 steam_spider_blueprint.register_blueprint(select_weapon_spider_blueprint)
+steam_spider_blueprint.register_blueprint(collect_filter_spider_blueprint)
 steam_spider_blueprint.register_blueprint(mining_spider_blueprint)

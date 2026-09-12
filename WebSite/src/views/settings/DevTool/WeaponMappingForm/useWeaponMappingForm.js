@@ -19,6 +19,21 @@ export default function useWeaponMappingForm() {
   const isSyncingIgxe = ref(false)
   const lastSyncTime = ref('')
   
+  // Steam 收藏品筛选：列表、勾选、是否隐藏已采完
+  const steamFacet = ref('ItemSet')
+  const steamFilters = ref([])
+  const steamSelectedTags = ref([])
+  const steamHideDone = ref(true)
+  const isSyncingSteamFilters = ref(false)
+
+  const steamFilterOptions = computed(() => {
+    const list = steamHideDone.value
+      ? steamFilters.value.filter(f => f.status !== 'done')
+      : steamFilters.value
+    return list
+  })
+  const steamDoneCount = computed(() => steamFilters.value.filter(f => f.status === 'done').length)
+
   // Steam 后台采集任务：断点、状态快照、轮询句柄
   const steamStartTagIndex = ref(0)
   const steamStartPage = ref(1)
@@ -261,6 +276,86 @@ export default function useWeaponMappingForm() {
     }
   }
 
+  // ========== Steam 收藏品筛选项 ==========
+
+  // 加载筛选项列表（含采集进度，已采完的会标出来）
+  const loadSteamFilters = async () => {
+    try {
+      const response = await axios.get(apiUrls.steamCollectFilters(steamFacet.value))
+      if (response.data.success && Array.isArray(response.data.data)) {
+        steamFilters.value = response.data.data
+        // 列表变化后剔除已不存在的勾选项
+        const valid = new Set(steamFilters.value.map(f => f.tag))
+        steamSelectedTags.value = steamSelectedTags.value.filter(t => valid.has(t))
+      }
+    } catch (error) {
+      console.error('加载Steam筛选项失败:', error)
+      ElMessage.error('加载Steam筛选项失败')
+    }
+  }
+
+  // 从 Steam 同步筛选维度（收藏品等），已采完的进度不会被重置
+  const syncSteamFilters = async () => {
+    if (isSyncingSteamFilters.value) return
+
+    isSyncingSteamFilters.value = true
+    try {
+      const response = await axios.post(apiUrls.steamSyncMarketFilters())
+      if (response.data.success) {
+        ElMessage.success(response.data.message || '筛选项同步完成')
+        await loadSteamFilters()
+      } else {
+        ElMessage.error(response.data.message || '筛选项同步失败')
+      }
+    } catch (error) {
+      console.error('同步Steam筛选项失败:', error)
+      let errorMessage = '同步失败'
+      if (error.response) {
+        errorMessage = error.response.data?.message || `同步失败 (${error.response.status})`
+      } else if (error.request) {
+        errorMessage = '无法连接到爬虫服务器，请检查服务是否运行'
+      } else {
+        errorMessage = error.message || '同步失败'
+      }
+      ElMessage.error(errorMessage)
+    } finally {
+      isSyncingSteamFilters.value = false
+    }
+  }
+
+  // 把选中项重置为待采（用于强制重采已完成的收藏品）
+  const resetSteamFilters = async () => {
+    if (!steamSelectedTags.value.length) {
+      ElMessage.warning('请先选择要重置的收藏品')
+      return
+    }
+
+    try {
+      await ElMessageBox.confirm(
+        `确定把选中的 ${steamSelectedTags.value.length} 项重置为待采吗？重置后会被重新采集一次。`,
+        '确认重置',
+        { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+
+    try {
+      const response = await axios.post(apiUrls.steamResetCollectFilters(), {
+        tags: steamSelectedTags.value
+      })
+      if (response.data.success) {
+        ElMessage.success(response.data.message || '已重置')
+        await loadSteamFilters()
+      } else {
+        ElMessage.error(response.data.message || '重置失败')
+      }
+    } catch (error) {
+      console.error('重置Steam筛选项失败:', error)
+      ElMessage.error('重置失败')
+    }
+  }
+
   // ========== Steam 饰品映射（爬虫端后台任务） ==========
 
   // 拉一次任务状态；任务不在跑时停掉轮询
@@ -275,6 +370,8 @@ export default function useWeaponMappingForm() {
       if (!task.running) {
         stopSteamPolling()
         isStoppingSteam.value = false
+        // 任务结束后刷新筛选项，已采完的会变成"已完成"
+        loadSteamFilters()
         // 停止时把断点回填，下次点开始即从这里继续
         if (task.status === 'stopped' && task.resume !== null && task.resume !== undefined) {
           if (task.task === 'mappingId') {
@@ -343,12 +440,32 @@ export default function useWeaponMappingForm() {
     }
   }
 
-  // 采集饰品映射ID：按武器标签遍历，写入 classid / instanceid
+  // 采集饰品映射ID：按内置武器标签遍历，写入 classid / instanceid
   const startSteamMappingId = () => startSteamTask(
     apiUrls.steamStartMappingIdTask(),
-    '确定要采集 Steam 饰品映射ID 吗？采集在后台进行，全量跑一轮需要数小时，期间可关闭页面。',
+    '确定要按武器分类采集 Steam 饰品映射ID 吗？采集在后台进行，全量跑一轮需要数小时，期间可关闭页面。',
     { start_tag_index: steamStartTagIndex.value }
   )
+
+  // 采集选中的收藏品：只跑本次勾选的这几项
+  const startSteamSelectedFilters = () => {
+    if (!steamSelectedTags.value.length) {
+      ElMessage.warning('请先选择要采集的收藏品')
+      return
+    }
+
+    const byTag = new Map(steamFilters.value.map(f => [f.tag, f]))
+    const targets = steamSelectedTags.value.map(tag => {
+      const item = byTag.get(tag)
+      return { facet: item?.facet || steamFacet.value, tag, name: item?.name || tag }
+    })
+
+    return startSteamTask(
+      apiUrls.steamStartMappingIdTask(),
+      `确定要采集选中的 ${targets.length} 项吗？采集在后台进行，期间可关闭页面。采完的会自动标记为已完成，不必再采第二次。`,
+      { targets }
+    )
+  }
 
   // 采集全量 hash_name 名单：只补库中不存在的记录
   const startSteamHashNameList = () => startSteamTask(
@@ -473,6 +590,7 @@ export default function useWeaponMappingForm() {
     loadYoupinConfigList()
     loadBuffConfigList()
     loadIgxeConfigList()
+    loadSteamFilters()
 
     await refreshSteamStatus()
     if (isSteamRunning.value) {
@@ -508,6 +626,16 @@ export default function useWeaponMappingForm() {
     startSteamMappingId,
     startSteamHashNameList,
     stopSteamTask,
+    // Steam 收藏品筛选
+    steamFilters,
+    steamFilterOptions,
+    steamSelectedTags,
+    steamHideDone,
+    steamDoneCount,
+    isSyncingSteamFilters,
+    syncSteamFilters,
+    resetSteamFilters,
+    startSteamSelectedFilters,
     csqaqUploadRef,
     isUploadingCsqaq,
     csqaqFileSelected,

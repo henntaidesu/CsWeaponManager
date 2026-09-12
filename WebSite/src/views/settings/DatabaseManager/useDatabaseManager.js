@@ -37,12 +37,6 @@ export function useDatabaseManager() {
   const databaseInfo = ref({});
   const databaseInfoLoading = ref(false);
   const backupLoading = ref(false);
-  const downloadLoading = ref(false);
-  const restoreLoading = ref(false);
-  const optimizeLoading = ref(false);
-  const vacuumLoading = ref(false);
-  const restoreDialogVisible = ref(false);
-  const restoreFile = ref(null);
 
   // 表数据
   const tableData = ref([]);
@@ -103,13 +97,16 @@ export function useDatabaseManager() {
   const dbType = ref('sqlite');          // 当前选择的后端
   const activeBackend = ref('sqlite');   // 后端实际生效的后端
   const mysqlForm = ref({ host: '', port: 3306, user: '', password: '', database: 'csweaponmanager' });
-  const mysqlHasPassword = ref(false);
   const dbConfigLoading = ref(false);
   const testingMysql = ref(false);
   const savingDbConfig = ref(false);
   const migratingToMysql = ref(false);
   const migratingToSqlite = ref(false);
-  const dbCheckResult = ref(null);       // { type: 'success' | 'error', text } 测试/迁移的详细结果
+  const dbCheckResult = ref(null);       // { type: 'success' | 'error', text } 测试/迁移/备份的详细结果
+
+  // 备份数据：MySQL 后端下增量备份到另一个 MySQL 数据库
+  const backupMysqlForm = ref({ host: '', port: 3306, user: '', password: '', database: '' });
+  const backingUpToMysql = ref(false);
 
   // 计算属性
   const filteredTables = computed(() => {
@@ -573,145 +570,6 @@ export function useDatabaseManager() {
     }
   };
 
-  const downloadDatabase = async () => {
-    downloadLoading.value = true;
-    try {
-      const response = await axios.get(apiUrls.dbManagerDownload(), {
-        responseType: 'blob'
-      });
-
-      // 创建下载链接
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
-      link.setAttribute('download', `csweaponmanager_${timestamp}.db`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-
-      ElMessage.success('数据库下载成功');
-    } catch (error) {
-      ElMessage.error('下载失败：' + (error.response?.data?.message || error.message));
-    } finally {
-      downloadLoading.value = false;
-    }
-  };
-
-  const showRestoreDialog = () => {
-    restoreFile.value = null;
-    restoreDialogVisible.value = true;
-  };
-
-  const handleFileChange = (file) => {
-    restoreFile.value = file.raw;
-  };
-
-  const confirmRestore = async () => {
-    if (!restoreFile.value) {
-      ElMessage.warning('请选择备份文件');
-      return;
-    }
-
-    try {
-      await ElMessageBox.confirm(
-        '确定要恢复数据库吗？此操作将覆盖当前所有数据，且不可逆！',
-        '警告',
-        {
-          confirmButtonText: '确定',
-          cancelButtonText: '取消',
-          type: 'warning',
-        }
-      );
-
-      restoreLoading.value = true;
-      const formData = new FormData();
-      formData.append('file', restoreFile.value);
-
-      await axios.post(apiUrls.dbManagerRestore(), formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-
-      ElMessage.success('数据库恢复成功，页面将刷新');
-      restoreDialogVisible.value = false;
-
-      // 刷新页面
-      setTimeout(() => {
-        window.location.reload();
-      }, 1500);
-    } catch (error) {
-      if (error !== 'cancel') {
-        ElMessage.error('恢复失败：' + (error.response?.data?.message || error.message));
-      }
-    } finally {
-      restoreLoading.value = false;
-    }
-  };
-
-  const optimizeDatabase = async () => {
-    try {
-      await ElMessageBox.confirm(
-        '优化数据库将执行以下操作：\n1. 收集统计信息优化查询计划\n2. 重建所有索引提高效率\n3. 检查数据库完整性\n\n是否继续？',
-        '确认',
-        {
-          confirmButtonText: '确定',
-          cancelButtonText: '取消',
-          type: 'info',
-        }
-      );
-
-      optimizeLoading.value = true;
-      const response = await axios.post(apiUrls.dbManagerOptimize());
-
-      // 显示优化操作详情
-      if (response.data.operations && response.data.operations.length > 0) {
-        const operations = response.data.operations.join('\n');
-        await ElMessageBox.alert(operations, '优化完成', {
-          confirmButtonText: '确定',
-          type: 'success',
-        });
-      } else {
-        ElMessage.success('数据库优化成功');
-      }
-
-      await refreshDatabaseInfo();
-    } catch (error) {
-      if (error !== 'cancel') {
-        ElMessage.error('优化失败：' + (error.response?.data?.message || error.message));
-      }
-    } finally {
-      optimizeLoading.value = false;
-    }
-  };
-
-  const vacuumDatabase = async () => {
-    try {
-      await ElMessageBox.confirm(
-        '清理数据库将回收未使用的空间，减小文件大小。是否继续？',
-        '确认',
-        {
-          confirmButtonText: '确定',
-          cancelButtonText: '取消',
-          type: 'info',
-        }
-      );
-
-      vacuumLoading.value = true;
-      await axios.post(apiUrls.dbManagerVacuum());
-      ElMessage.success('数据库清理成功');
-      await refreshDatabaseInfo();
-    } catch (error) {
-      if (error !== 'cancel') {
-        ElMessage.error('清理失败：' + (error.response?.data?.message || error.message));
-      }
-    } finally {
-      vacuumLoading.value = false;
-    }
-  };
-
   const truncateTable = async (tableName) => {
     try {
       await ElMessageBox.confirm(
@@ -946,11 +804,27 @@ export function useDatabaseManager() {
         password: '',
         database: m.database || 'csweaponmanager',
       };
-      mysqlHasPassword.value = !!m.has_password;
     } catch (error) {
       ElMessage.error('获取数据库配置失败：' + (error.response?.data?.error || error.message));
     } finally {
       dbConfigLoading.value = false;
+    }
+  };
+
+  // 加载已保存的备份目标 MySQL 连接参数
+  const loadBackupConfig = async () => {
+    try {
+      const response = await axios.get(apiUrls.dbManagerGetBackupConfig());
+      const data = response.data || {};
+      backupMysqlForm.value = {
+        host: data.host || '',
+        port: data.port || 3306,
+        user: data.user || '',
+        password: '',
+        database: data.database || '',
+      };
+    } catch (error) {
+      ElMessage.error('获取备份目标配置失败：' + (error.response?.data?.error || error.message));
     }
   };
 
@@ -1126,12 +1000,69 @@ export function useDatabaseManager() {
     }
   };
 
+  const backupToMysql = async () => {
+    if (!backupMysqlForm.value.host || !backupMysqlForm.value.user || !backupMysqlForm.value.database) {
+      ElMessage.warning('请填写完整的备份目标 MySQL 连接参数（主机/用户/数据库）');
+      return;
+    }
+    try {
+      await ElMessageBox.confirm(
+        `将把当前 MySQL 中的数据增量同步到`
+        + `（${escapeHtml(backupMysqlForm.value.host)}/${escapeHtml(backupMysqlForm.value.database)}）：`
+        + '<br>· 只新增/更新数据，不会清空目标库中已有的数据'
+        + '<br>· 不影响当前正在使用的数据库'
+        + '<br><br>是否继续？',
+        '增量备份到 MySQL',
+        {
+          confirmButtonText: '开始备份',
+          cancelButtonText: '取消',
+          type: 'info',
+          dangerouslyUseHTMLString: true,
+        }
+      );
+    } catch (e) {
+      return;
+    }
+    backingUpToMysql.value = true;
+    dbCheckResult.value = null;
+    try {
+      const response = await axios.post(apiUrls.dbManagerBackupToMysql(), { ...backupMysqlForm.value });
+      if (response.data.success) {
+        ElMessage.success(response.data.message || '备份完成');
+        dbCheckResult.value = {
+          type: 'success',
+          text: [response.data.message, formatMigrateStats(response.data.stats)].filter(Boolean).join('\n'),
+        };
+      } else {
+        ElMessage.error('备份失败');
+        dbCheckResult.value = {
+          type: 'error',
+          text: [response.data.message || response.data.error || '备份失败',
+                 formatMigrateStats(response.data.stats)].filter(Boolean).join('\n'),
+        };
+      }
+    } catch (error) {
+      const data = error.response?.data || {};
+      ElMessage.error('备份失败');
+      dbCheckResult.value = {
+        type: 'error',
+        text: [data.message || data.error || error.message, formatMigrateStats(data.stats)]
+          .filter(Boolean).join('\n'),
+      };
+    } finally {
+      backingUpToMysql.value = false;
+      // 连通性检查通过时后端已保存连接参数（无论备份本身是否成功），刷新回显
+      await loadBackupConfig();
+    }
+  };
+
   // 初始化
   onMounted(() => {
     refreshTables();
     loadSavedQueries();
     refreshDatabaseInfo();
     loadDbConfig();
+    loadBackupConfig();
   });
 
   return {
@@ -1142,7 +1073,7 @@ export function useDatabaseManager() {
     // 选中的表
     selectedTable, activeTab,
     // 数据库信息
-    databaseInfo, databaseInfoLoading, backupLoading, downloadLoading, restoreLoading, optimizeLoading, vacuumLoading, restoreDialogVisible, restoreFile,
+    databaseInfo, databaseInfoLoading, backupLoading,
     // 表数据
     tableData, tableColumns, tableStructure, tableInfo, createTableSQL, tableLoading,
     // 数据视图
@@ -1160,8 +1091,10 @@ export function useDatabaseManager() {
     // SQL 执行
     sqlStatement, sqlResult, sqlResultColumns, sqlError, sqlExecutionTime, sqlExecuting, sqlMessage, sqlExecutionDetails, sqlTotalStatements, sqlFileExecuting,
     // 数据库后端配置 / 迁移
-    dbType, activeBackend, mysqlForm, mysqlHasPassword, dbConfigLoading, testingMysql, savingDbConfig, migratingToMysql, migratingToSqlite, dbCheckResult,
+    dbType, activeBackend, mysqlForm, dbConfigLoading, testingMysql, savingDbConfig, migratingToMysql, migratingToSqlite, dbCheckResult,
     loadDbConfig, testMysqlConnection, saveDbConfig, migrateToMysql, migrateToSqlite,
+    // 备份数据
+    backupMysqlForm, backingUpToMysql, backupToMysql,
     // 计算属性
     filteredTables, filteredTableData, paginatedData,
     // 方法
@@ -1171,8 +1104,7 @@ export function useDatabaseManager() {
     executeQuery, clearQuery, formatQuery, saveQuery, confirmSaveQuery,
     showFilterDialog, addFilter, removeFilter, applyFilters, clearFilters, handleSortChange,
     loadSavedQueries, loadSavedQuery,
-    refreshDatabaseInfo, backupDatabase, downloadDatabase, showRestoreDialog, handleFileChange, confirmRestore,
-    optimizeDatabase, vacuumDatabase, truncateTable, dropTable, formatSize,
+    refreshDatabaseInfo, backupDatabase, truncateTable, dropTable, formatSize,
     executeSQL, handleExecuteSqlFile, clearSQL, formatSQL
   }
 }

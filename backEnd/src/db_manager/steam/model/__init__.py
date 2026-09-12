@@ -11,6 +11,7 @@ from .steam_inventory_history_index import SteamInventoryHistoryIndexModel
 from .steam_inventory import SteamInventoryModel
 from .steam_stock_components import SteamStockComponentsModel
 from .user_inventory_mining import UserInventoryMiningModel
+from .steam_collect_filter import SteamCollectFilterModel
 
 __all__ = [
     'SteamBuyModel',
@@ -19,6 +20,8 @@ __all__ = [
     'SteamInventoryHistoryModel',
     'SteamInventoryHistoryIndexModel',
     'SteamInventoryModel',
-    'SteamStockComponentsModel'
+    'SteamStockComponentsModel',
+    'UserInventoryMiningModel',
+    'SteamCollectFilterModel'
 ]
 
