@@ -325,6 +325,23 @@ export const API_CONFIG = {
     C5GAME_SYNC_NEW_DATA: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/syncNewData',  // C5 GAME增量采集
     C5GAME_SYNC_HISTORY_DATA: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/syncHistoryData',  // C5 GAME全量采集
 
+    // C5 GAME 手机号验证码登录（V2 API，免抓包）
+    C5GAME_LOGIN_SEND_CODE: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/sendCode',
+    C5GAME_LOGIN_VERIFY_CAPTCHA: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/verifyCaptcha',
+    C5GAME_LOGIN_SUBMIT: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/login',
+
+    // C5 GAME 在售管理（V2 API）
+    C5GAME_SELL_LIST: '/spiderApiV2/src/web_site/c5game/units/on_sale/getSellList',
+    C5GAME_CHANGE_PRICE: '/spiderApiV2/src/web_site/c5game/units/on_sale/changePrice',
+    C5GAME_OFF_SHELF: '/spiderApiV2/src/web_site/c5game/units/on_sale/offShelf',
+    C5GAME_LEASE_LIST: '/spiderApiV2/src/web_site/c5game/units/on_sale/getLeaseList',
+    C5GAME_LEASE_OFF: '/spiderApiV2/src/web_site/c5game/units/on_sale/leaseOff',
+    C5GAME_BARGAIN_LIST: '/spiderApiV2/src/web_site/c5game/units/on_sale/getBargainList',
+    C5GAME_ACCEPT_BARGAIN: '/spiderApiV2/src/web_site/c5game/units/on_sale/acceptBargain',
+    C5GAME_REJECT_BARGAIN: '/spiderApiV2/src/web_site/c5game/units/on_sale/rejectBargain',
+    C5GAME_PURCHASE_LIST: '/spiderApiV2/src/web_site/c5game/units/on_sale/getPurchaseList',
+    C5GAME_CANCEL_PURCHASE: '/spiderApiV2/src/web_site/c5game/units/on_sale/cancelPurchase',
+
     // IGXE 数据同步（V2 API）
     IGXE_SYNC_NEW_DATA: '/spiderApiV2/src/web_site/igxe/units/settings/data_source/syncNewData',  // IGXE增量采集
     IGXE_SYNC_HISTORY_DATA: '/spiderApiV2/src/web_site/igxe/units/settings/data_source/syncHistoryData',  // IGXE全量采集
@@ -335,6 +352,25 @@ export const API_CONFIG = {
 
     // IGXE 库存（V2 API）
     IGXE_GET_STOCK: '/spiderApiV2/src/web_site/igxe/units/inventory/getIgxeStock',  // 获取IGXE仓库库存并估价
+    IGXE_CREATE_LISTING: '/spiderApiV2/src/web_site/igxe/units/inventory/createListing',  // Steam库存上架出售/出租到IGXE
+
+    // IGXE 在售管理（V2 API）
+    IGXE_SELL_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getSellList',
+    IGXE_CHANGE_PRICE: '/spiderApiV2/src/web_site/igxe/units/on_sale/changePrice',
+    IGXE_OFF_SHELF: '/spiderApiV2/src/web_site/igxe/units/on_sale/offShelf',
+    IGXE_LEASE_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getLeaseList',
+    IGXE_CHANGE_LEASE_PRICE: '/spiderApiV2/src/web_site/igxe/units/on_sale/changeLeasePrice',
+    IGXE_LEASE_OFF: '/spiderApiV2/src/web_site/igxe/units/on_sale/leaseOff',
+    IGXE_RENTED_OUT_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getRentedOutList',
+    IGXE_RESALE_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getResaleList',
+    IGXE_CHANGE_RESALE_PRICE: '/spiderApiV2/src/web_site/igxe/units/on_sale/changeResalePrice',
+    IGXE_RESALE_OFF: '/spiderApiV2/src/web_site/igxe/units/on_sale/resaleOff',
+    IGXE_HAGGLE_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getHaggleList',
+    IGXE_ACCEPT_HAGGLE: '/spiderApiV2/src/web_site/igxe/units/on_sale/acceptHaggle',
+    IGXE_REJECT_HAGGLE: '/spiderApiV2/src/web_site/igxe/units/on_sale/rejectHaggle',
+    IGXE_PURCHASE_LIST: '/spiderApiV2/src/web_site/igxe/units/on_sale/getPurchaseList',
+    IGXE_CHANGE_PURCHASE_PRICE: '/spiderApiV2/src/web_site/igxe/units/on_sale/changePurchasePrice',
+    IGXE_CANCEL_PURCHASE: '/spiderApiV2/src/web_site/igxe/units/on_sale/cancelPurchase',
 
     IGXE_SYNC_TEMPLATES: '/spiderApiV2/src/web_site/igxe/units/settings/dev_tools/syncIgxeTemplates',  // 同步IGXE饰品映射
 
@@ -498,6 +534,9 @@ export const API_CONFIG = {
     GET_APP_TOKEN_GET_IGXE_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/igxe/get_data',  // 获取IGXE数据
 
     GET_APP_TOKEN_CLEAR_IGXE_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/igxe/clear_data',  // 清除IGXE数据
+    IGXE_LOGIN_CONFIG: '/spiderApiV2/src/get_app_token/units/settings/data_source/igxe/login/config',  // IGXE手机号登录：极验配置+设备标识
+    IGXE_LOGIN_SEND_CODE: '/spiderApiV2/src/get_app_token/units/settings/data_source/igxe/login/send_code',  // IGXE手机号登录：发短信
+    IGXE_LOGIN: '/spiderApiV2/src/get_app_token/units/settings/data_source/igxe/login/login',  // IGXE手机号登录：验证码登录
 
     GET_APP_TOKEN_PROXY_STATUS: '/spiderApiV2/src/get_app_token/units/settings/data_source/proxy_status',  // 查询代理状态
 
@@ -592,6 +631,7 @@ export const API_CONFIG = {
 
     ON_SALE_BUFF_ACCOUNTS: '/backENDV2/src/use_webside/on_sale/units/accounts/getBuffAccounts',  // 获取BUFF账号列表
     ON_SALE_IGXE_ACCOUNTS: '/backENDV2/src/use_webside/on_sale/units/accounts/getIgxeAccounts',  // 获取IGXE账号列表
+    ON_SALE_C5_ACCOUNTS: '/backENDV2/src/use_webside/on_sale/units/accounts/getC5Accounts',  // 获取C5GAME账号列表
 
     ON_SALE_ITEMS: '/backENDV2/src/use_webside/on_sale/units/items/getOnSaleItems',  // 获取在售商品列表
 
@@ -1275,6 +1315,10 @@ export const apiUrls = {
 
   getAppTokenClearIgxeData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_CLEAR_IGXE_DATA),
 
+  igxeLoginConfig: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_LOGIN_CONFIG),
+  igxeLoginSendCode: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_LOGIN_SEND_CODE),
+  igxeLogin: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_LOGIN),
+
   csfloatSyncNewData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_SYNC_NEW_DATA),
 
   csfloatSyncHistoryData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_SYNC_HISTORY_DATA),
@@ -1282,6 +1326,21 @@ export const apiUrls = {
   c5gameSyncNewData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_SYNC_NEW_DATA),
 
   c5gameSyncHistoryData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_SYNC_HISTORY_DATA),
+
+  c5gameLoginSendCode: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_SEND_CODE),
+  c5gameLoginVerifyCaptcha: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_VERIFY_CAPTCHA),
+  c5gameLoginSubmit: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_SUBMIT),
+
+  c5gameSellList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_SELL_LIST),
+  c5gameChangePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_CHANGE_PRICE),
+  c5gameOffShelf: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_OFF_SHELF),
+  c5gameLeaseList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LEASE_LIST),
+  c5gameLeaseOff: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LEASE_OFF),
+  c5gameBargainList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_BARGAIN_LIST),
+  c5gameAcceptBargain: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_ACCEPT_BARGAIN),
+  c5gameRejectBargain: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_REJECT_BARGAIN),
+  c5gamePurchaseList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_PURCHASE_LIST),
+  c5gameCancelPurchase: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_CANCEL_PURCHASE),
 
   igxeSyncNewData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_SYNC_NEW_DATA),
 
@@ -1292,6 +1351,25 @@ export const apiUrls = {
   igxeSyncHistoryMessages: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_SYNC_HISTORY_MESSAGES),
 
   igxeGetStock: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_GET_STOCK),
+
+  igxeCreateListing: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CREATE_LISTING),
+
+  igxeSellList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_SELL_LIST),
+  igxeChangePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CHANGE_PRICE),
+  igxeOffShelf: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_OFF_SHELF),
+  igxeLeaseList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_LEASE_LIST),
+  igxeChangeLeasePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CHANGE_LEASE_PRICE),
+  igxeLeaseOff: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_LEASE_OFF),
+  igxeRentedOutList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_RENTED_OUT_LIST),
+  igxeResaleList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_RESALE_LIST),
+  igxeChangeResalePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CHANGE_RESALE_PRICE),
+  igxeResaleOff: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_RESALE_OFF),
+  igxeHaggleList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_HAGGLE_LIST),
+  igxeAcceptHaggle: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_ACCEPT_HAGGLE),
+  igxeRejectHaggle: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_REJECT_HAGGLE),
+  igxePurchaseList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_PURCHASE_LIST),
+  igxeChangePurchasePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CHANGE_PURCHASE_PRICE),
+  igxeCancelPurchase: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_CANCEL_PURCHASE),
 
   igxeSyncTemplates: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.IGXE_SYNC_TEMPLATES),
 
@@ -1431,6 +1509,7 @@ export const apiUrls = {
 
   getBuffAccounts: () => getApiUrl(API_CONFIG.ENDPOINTS.ON_SALE_BUFF_ACCOUNTS),
   getIgxeAccounts: () => getApiUrl(API_CONFIG.ENDPOINTS.ON_SALE_IGXE_ACCOUNTS),
+  getC5Accounts: () => getApiUrl(API_CONFIG.ENDPOINTS.ON_SALE_C5_ACCOUNTS),
 
   getOnSaleItems: () => getApiUrl(API_CONFIG.ENDPOINTS.ON_SALE_ITEMS),
 

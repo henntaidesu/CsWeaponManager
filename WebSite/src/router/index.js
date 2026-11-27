@@ -99,6 +99,12 @@ const routes = [
             name: 'OnSaleIGXE',
             component: () => import('@/views/on_sale/OnSaleIGXE/index.vue'),
             meta: { title: 'IGXE' }
+          },
+          {
+            path: 'c5',
+            name: 'OnSaleC5',
+            component: () => import('@/views/on_sale/OnSaleC5/index.vue'),
+            meta: { title: 'C5GAME' }
           }
         ]
       },

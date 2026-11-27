@@ -36,6 +36,20 @@
             <div class="platform-desc" v-if="isRentMode">需填写日租金、押金与最长租期</div>
           </div>
         </div>
+
+        <!-- IGXE -->
+        <div
+          class="platform-card clickable"
+          @click="handleCardClick('igxe')"
+        >
+          <div class="platform-icon igxe-icon">
+            <span>I</span>
+          </div>
+          <div class="platform-info">
+            <div class="platform-name">IGXE</div>
+            <div class="platform-desc" v-if="isRentMode">需填写日租金、押金与最长租期</div>
+          </div>
+        </div>
       </div>
 
       <div class="item-count-info">

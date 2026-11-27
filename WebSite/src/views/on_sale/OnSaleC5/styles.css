@@ -1,0 +1,272 @@
+/* 筛选器 */
+.filters {
+  margin-bottom: 1rem;
+  padding: 1rem;
+}
+
+.search-input {
+  width: 300px;
+}
+
+.account-select {
+  width: 250px;
+}
+
+.batch-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.card {
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.card h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
+/* 分类选择栏 */
+.trade-type-bar {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+}
+
+.trade-type-tabs {
+  display: flex;
+  gap: 0.5rem;
+  min-width: max-content;
+}
+
+.trade-type-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-tertiary);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.trade-type-tab:hover {
+  background: rgba(76, 175, 80, 0.1);
+  border-color: rgba(76, 175, 80, 0.3);
+  transform: translateY(-2px);
+}
+
+.trade-type-tab.active {
+  background: linear-gradient(135deg, rgba(76, 175, 80, 0.2) 0%, rgba(76, 175, 80, 0.1) 100%);
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 12px rgba(76, 175, 80, 0.3);
+}
+
+.trade-type-icon {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.trade-type-label {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.trade-type-tab.active .trade-type-label {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.trade-type-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  color: var(--text-secondary);
+}
+
+.trade-type-tab.active .trade-type-count {
+  background: var(--el-color-primary);
+  color: var(--text-primary);
+}
+
+/* 统计 */
+.inventory-stats {
+  margin-bottom: 1rem;
+}
+
+.grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.grid-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.stat-number {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: bold;
+  color: var(--text-primary);
+}
+
+/* 列表 */
+.table-container {
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.weapon-image-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+}
+
+.weapon-img {
+  max-width: 120px;
+  max-height: 80px;
+  object-fit: contain;
+}
+
+.no-image,
+.muted {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.item-name-cell {
+  padding: 0.5rem 0;
+}
+
+.item-title {
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 0.5rem;
+}
+
+.item-extras {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.money-cell {
+  color: var(--text-primary);
+  font-weight: bold;
+}
+
+.float-text {
+  font-family: monospace;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+}
+
+.float-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex;
+}
+
+.float-segment {
+  height: 100%;
+}
+
+.float-segment.fn {
+  background: var(--accent-green);
+  flex: 0.07;
+}
+
+.float-segment.mw {
+  background: #8BC34A;
+  flex: 0.08;
+}
+
+.float-segment.ft {
+  background: #FFC107;
+  flex: 0.23;
+}
+
+.float-segment.ww {
+  background: #FF9800;
+  flex: 0.07;
+}
+
+.float-segment.bs {
+  background: #F44336;
+  flex: 0.55;
+}
+
+.float-pointer {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 10px;
+  background: #fff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+.table-footer {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+/* 改价弹窗 */
+.reprice-list {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.reprice-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.reprice-thumb {
+  width: 64px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.reprice-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reprice-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 240px;
+}

@@ -1,15 +1,52 @@
 <template>
   <div class="igxe-form">
+    <!-- 手机号 + 短信验证码登录 -->
+    <el-form-item label="手机号">
+      <div class="phone-login-row">
+        <el-input
+          v-model="loginPhone"
+          maxlength="11"
+          placeholder="IGXE 绑定的手机号"
+          :disabled="loginStatus === 'success'"
+        />
+        <el-button
+          :loading="sendingCode"
+          :disabled="codeCountdown > 0 || loginStatus === 'success'"
+          @click="sendLoginCode"
+        >
+          {{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}
+        </el-button>
+      </div>
+    </el-form-item>
+    <el-form-item label="验证码">
+      <div class="phone-login-row">
+        <el-input
+          v-model="loginCode"
+          maxlength="6"
+          placeholder="短信验证码"
+          :disabled="loginStatus === 'success'"
+          @keyup.enter="loginWithCode"
+        />
+        <el-button
+          type="success"
+          :loading="loggingIn"
+          :disabled="loginStatus === 'success'"
+          @click="loginWithCode"
+        >
+          {{ loginStatus === 'success' ? '✓ 已登录' : '登录' }}
+        </el-button>
+      </div>
+    </el-form-item>
+
     <el-form-item>
       <el-button
-        type="success"
         @click="startIgxeTokenCollection"
         :loading="igxeTokenLoading"
-        :disabled="igxeTokenStatus === 'success'"
+        :disabled="igxeTokenStatus === 'success' || loginStatus === 'success'"
         style="width: 100%;"
       >
         <el-icon style="margin-right: 5px;"><Grid /></el-icon>
-        {{ igxeTokenLoading ? '正在获取令牌...' : igxeTokenStatus === 'success' ? '✓ 令牌已获取' : (isEditMode ? '重新获取IGXE令牌' : '一键获取IGXE令牌') }}
+        {{ igxeTokenLoading ? '正在获取令牌...' : igxeTokenStatus === 'success' ? '✓ 令牌已获取' : '抓包获取令牌（备用）' }}
       </el-button>
       <div v-if="igxeTokenStatus === 'waiting'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
         <div style="color: var(--accent-orange); font-weight: 500; margin-bottom: 5px;">

@@ -1387,6 +1387,11 @@ export function useInventory() {
       sellRentDialogType.value = 'sell'
       initItemForms()
       sellRentDialogVisible.value = true
+    } else if (platform === 'igxe') {
+      sellRentDialogTitle.value = 'IGXE 出售物品'
+      sellRentDialogType.value = 'sell'
+      initItemForms()
+      sellRentDialogVisible.value = true
     }
   }
 
@@ -1512,6 +1517,12 @@ export function useInventory() {
       // BUFF 出租不需要像悠悠有品那样先拉 init 配置，只要日租金/押金/最长租期三个值，
       // 直接复用出售那个弹窗，按 sellRentDialogType='rent' 渲染出租字段
       sellRentDialogTitle.value = 'BUFF 出租物品'
+      sellRentDialogType.value = 'rent'
+      initItemForms()
+      sellRentDialogVisible.value = true
+    } else if (platform === 'igxe') {
+      // IGXE 出租同样只要日租金/押金/最长租期，复用同一个弹窗
+      sellRentDialogTitle.value = 'IGXE 出租物品'
       sellRentDialogType.value = 'rent'
       initItemForms()
       sellRentDialogVisible.value = true
@@ -1746,7 +1757,7 @@ export function useInventory() {
       submitting.value = true
       
       const action = sellRentDialogType.value === 'sell' ? '出售' : '出租'
-      const platformName = platform === 'yyyp' ? '悠悠有品' : platform === 'buff' ? 'BUFF' : 'CSFL'
+      const platformName = { yyyp: '悠悠有品', buff: 'BUFF', igxe: 'IGXE' }[platform] || 'CSFL'
       
       // 只处理悠悠有品上架
       if (platform === 'yyyp' && action === '出售') {
@@ -1860,10 +1871,11 @@ export function useInventory() {
         // 刷新库存数据
         await loadInventoryData()
         
-      } else if (platform === 'buff') {
-        // BUFF 的创建接口原生支持批量，出售与出租共用，靠 listingType 区分，
+      } else if (platform === 'buff' || platform === 'igxe') {
+        // BUFF / IGXE 的创建接口原生支持批量，出售与出租共用，靠 listingType 区分，
         // 所以一次请求提交全部饰品，不像悠悠有品那样逐件发。
         const listingType = sellRentDialogType.value === 'rent' ? 'rent' : 'sell'
+        const createUrl = platform === 'buff' ? apiUrls.buffCreateListing() : apiUrls.igxeCreateListing()
 
         itemForms.value.forEach(f => {
           f.uploadStatus = 'uploading'
@@ -1871,9 +1883,10 @@ export function useInventory() {
         })
 
         try {
-          const response = await axios.post(apiUrls.buffCreateListing(), {
+          const buildPayload = (confirmed) => ({
             steamID: selectedSteamId.value,
             listingType,
+            confirmed,
             items: itemsData.map(it => ({
               assetid: it.assetid,
               classid: it.classid,
@@ -1886,6 +1899,27 @@ export function useInventory() {
               desc: it.remark
             }))
           })
+
+          let response = await axios.post(createUrl, buildPayload(false))
+
+          // IGXE 价格明显偏离参考价时 APP 会弹二次确认；这里复刻同样的交互
+          if (!response.data.success && response.data.needConfirm) {
+            try {
+              await ElMessageBox.confirm(response.data.message, '价格确认', {
+                confirmButtonText: '继续上架',
+                cancelButtonText: '返回修改',
+                type: 'warning',
+                customStyle: { whiteSpace: 'pre-line' }
+              })
+            } catch {
+              itemForms.value.forEach(f => {
+                f.uploadStatus = null
+                f.uploadMessage = ''
+              })
+              return
+            }
+            response = await axios.post(createUrl, buildPayload(true))
+          }
 
           if (response.data.success) {
             ElMessage.success(response.data.message || `已提交 ${itemsData.length} 件饰品上架`)
@@ -1904,7 +1938,7 @@ export function useInventory() {
           }
         } catch (error) {
           const errorMsg = error.response?.data?.message || error.message || '网络错误'
-          console.error('BUFF上架失败:', error)
+          console.error(`${platformName}上架失败:`, error)
           ElMessage.error(`上架失败: ${errorMsg}`)
           itemForms.value.forEach(f => {
             f.uploadStatus = 'failed'

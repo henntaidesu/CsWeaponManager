@@ -1,4 +1,4 @@
-/* 筛选器样式 */
+/* 筛选器 */
 .filters {
   margin-bottom: 1rem;
   padding: 1rem;
@@ -8,24 +8,14 @@
   width: 300px;
 }
 
-.platform-select,
-.type-select,
-.wear-select {
-  width: 150px;
+.account-select {
+  width: 250px;
 }
 
-/* 统计信息样式 */
-.inventory-stats {
-  margin-bottom: 1rem;
-}
-
-.grid {
-  display: grid;
-  gap: 1rem;
-}
-
-.grid-4 {
-  grid-template-columns: repeat(4, 1fr);
+.batch-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
 }
 
 .card {
@@ -41,6 +31,94 @@
   font-weight: normal;
 }
 
+/* 分类选择栏 */
+.trade-type-bar {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+}
+
+.trade-type-tabs {
+  display: flex;
+  gap: 0.5rem;
+  min-width: max-content;
+}
+
+.trade-type-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-tertiary);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.trade-type-tab:hover {
+  background: rgba(76, 175, 80, 0.1);
+  border-color: rgba(76, 175, 80, 0.3);
+  transform: translateY(-2px);
+}
+
+.trade-type-tab.active {
+  background: linear-gradient(135deg, rgba(76, 175, 80, 0.2) 0%, rgba(76, 175, 80, 0.1) 100%);
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 12px rgba(76, 175, 80, 0.3);
+}
+
+.trade-type-icon {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.trade-type-label {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.trade-type-tab.active .trade-type-label {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.trade-type-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  color: var(--text-secondary);
+}
+
+.trade-type-tab.active .trade-type-count {
+  background: var(--el-color-primary);
+  color: var(--text-primary);
+}
+
+/* 统计 */
+.inventory-stats {
+  margin-bottom: 1rem;
+}
+
+.grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.grid-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .stat-number {
   margin: 0;
   font-size: 1.5rem;
@@ -48,144 +126,57 @@
   color: var(--text-primary);
 }
 
-/* 卡片网格样式 */
-.card-container {
-  margin-top: 1rem;
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1rem;
-  padding: 1rem 0;
-}
-
-.inventory-card {
+/* 列表 */
+.table-container {
   background: var(--bg-secondary);
   border-radius: 8px;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-  border: 1px solid var(--border-color);
-}
-
-.inventory-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.card-image {
-  position: relative;
-  width: 100%;
-  height: 180px;
-  background: linear-gradient(135deg, var(--bg-tertiary) 0%, var(--bg-secondary) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.card-image img {
-  max-width: 90%;
-  max-height: 90%;
-  object-fit: contain;
-}
-
-.image-placeholder {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-/* 贴纸和挂件覆盖层 */
-.sticker-overlay {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  display: flex;
-  gap: 4px;
-  z-index: 2;
-}
-
-.sticker-item-overlay {
-  width: 32px;
-  height: 32px;
-  background: rgba(0, 0, 0, 0.6);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(4px);
-}
-
-.sticker-img-overlay {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-}
-
-.sticker-placeholder-overlay {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.pendant-overlay {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-}
-
-.pendant-item-overlay {
-  width: 36px;
-  height: 36px;
-  background: rgba(0, 0, 0, 0.6);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(4px);
-}
-
-.pendant-img-overlay {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-
-.pendant-placeholder-overlay {
-  font-size: 18px;
-}
-
-/* 平台标签 */
-.platform-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 2;
-}
-
-/* 卡片内容 */
-.card-content {
   padding: 1rem;
 }
 
-.card-title {
-  font-size: 0.95rem;
+.weapon-image-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+}
+
+.weapon-img {
+  max-width: 120px;
+  max-height: 80px;
+  object-fit: contain;
+}
+
+.no-image,
+.muted {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.item-name-cell {
+  padding: 0.5rem 0;
+}
+
+.item-title {
   font-weight: 500;
   color: var(--text-primary);
-  margin-bottom: 0.75rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-info {
-  margin-bottom: 0.75rem;
-}
-
-/* 磨损值显示条 */
-.float-bar-container {
   margin-bottom: 0.5rem;
+}
+
+.item-extras {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.money-cell {
+  color: var(--text-primary);
+  font-weight: bold;
+}
+
+.float-text {
+  font-family: monospace;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
 }
 
 .float-bar {
@@ -197,7 +188,6 @@
 }
 
 .float-segment {
-  flex: 1;
   height: 100%;
 }
 
@@ -237,162 +227,6 @@
   z-index: 1;
 }
 
-.float-value {
-  font-family: monospace;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin-top: 0.25rem;
-}
-
-/* 价格显示 */
-.card-prices {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.price-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.price-group {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.price-label {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
-.price-value {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.sale-price {
-  color: var(--accent-green);
-  font-size: 1rem;
-}
-
-/* 卡片底部 */
-.card-footer {
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border-color);
-}
-
-.card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-
-.rename-tag {
-  max-width: 100%;
-}
-
-.tag-icon {
-  margin-right: 0.25rem;
-}
-
-.card-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.card-actions .el-button {
-  flex: 1;
-}
-
-/* 列表样式 */
-.table-container {
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  padding: 1rem;
-}
-
-.weapon-image-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.5rem;
-}
-
-.weapon-img {
-  max-width: 120px;
-  max-height: 80px;
-  object-fit: contain;
-}
-
-.no-image {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-}
-
-.item-name-cell {
-  padding: 0.5rem 0;
-}
-
-.item-title {
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 0.5rem;
-}
-
-.item-extras {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.sticker-list,
-.pendant-list {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.sticker-item {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sticker-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.sticker-placeholder {
-  color: var(--text-secondary);
-  font-size: 10px;
-}
-
-.pendant-img {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-
-.rename-text {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-}
-
-.rename-value {
-  font-style: italic;
-}
-
 .table-footer {
   margin-top: 1rem;
   padding-top: 1rem;
@@ -401,257 +235,38 @@
   font-size: 0.9rem;
 }
 
-/* 改价弹窗样式 */
-.update-price-content {
-  padding: 1rem 0;
+/* 改价弹窗 */
+.reprice-list {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
-.item-preview {
+.reprice-row {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-  padding: 1rem;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-}
-
-.preview-thumb {
-  width: 80px;
-  height: 80px;
-  object-fit: contain;
-}
-
-.item-info {
-  flex: 1;
-}
-
-.item-name {
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 0.5rem;
-}
-
-.current-price {
-  font-size: 0.9rem;
-  color: var(--text-secondary);
-}
-
-/* 预览弹窗样式 */
-.preview-dialog {
-  --el-dialog-bg-color: var(--bg-secondary);
-}
-
-.preview-content {
-  padding: 1rem;
-}
-
-.preview-main-layout {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 2rem;
-}
-
-.preview-left-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.preview-image-section {
-  width: 100%;
-  height: 300px;
-  background: linear-gradient(135deg, var(--bg-tertiary) 0%, var(--bg-secondary) 100%);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.preview-image {
-  max-width: 90%;
-  max-height: 90%;
-  object-fit: contain;
-}
-
-.preview-image-placeholder {
-  color: var(--text-secondary);
-  font-size: 1.2rem;
-}
-
-.preview-info-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.preview-float-section {
-  padding: 1rem;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-}
-
-.preview-float-bar-container {
-  margin-bottom: 0.75rem;
-}
-
-.preview-float-value {
-  font-family: monospace;
-  font-size: 1.1rem;
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.preview-prices {
-  padding: 1rem;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
   gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
 }
 
-.preview-price-row {
-  display: flex;
-  gap: 2rem;
+.reprice-thumb {
+  width: 64px;
+  height: 48px;
+  object-fit: contain;
 }
 
-.preview-price-item {
+.reprice-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reprice-fields {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-}
-
-.preview-price-label {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-}
-
-.preview-price-value {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.preview-action-buttons {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.preview-action-buttons .el-button {
-  flex: 1;
-}
-
-.preview-right-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.preview-rename {
-  padding: 1rem;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.preview-rename-icon {
-  font-size: 1.5rem;
-}
-
-.preview-rename-text {
-  font-size: 1rem;
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.preview-sticker-list-section,
-.preview-pendant-section {
-  padding: 1rem;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-}
-
-.preview-sticker-list,
-.preview-pendant-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.preview-sticker-list-item,
-.preview-pendant-list-item {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.preview-sticker-list-img-wrapper,
-.preview-pendant-list-img-wrapper {
-  width: 48px;
-  height: 48px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.preview-sticker-list-img,
-.preview-pendant-list-img {
-  max-width: 40px;
-  max-height: 40px;
-  object-fit: contain;
-}
-
-.preview-sticker-list-placeholder,
-.preview-pendant-list-placeholder {
-  color: var(--text-secondary);
-  font-size: 1.2rem;
-}
-
-.preview-sticker-list-name,
-.preview-pendant-list-name {
-  font-size: 0.9rem;
-  color: var(--text-primary);
-  flex: 1;
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-  .card-grid {
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  }
-
-  .grid-4 {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .preview-main-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* iPad 设备专用样式 - 响应式自动调整 */
-body.device-ipad .card-grid {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)) !important;
-  gap: 0.75rem;
-}
-
-body.device-ipad .inventory-card {
-  height: 280px;
-  min-height: 280px;
-}
-
-body.device-ipad .card-image {
-  height: 120px;
-}
-
-body.device-ipad .card-image img {
-  max-width: 85%;
-  max-height: 85%;
+  width: 240px;
 }

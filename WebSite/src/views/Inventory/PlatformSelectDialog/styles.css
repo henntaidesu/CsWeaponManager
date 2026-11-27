@@ -104,6 +104,10 @@
   background: linear-gradient(135deg, #FFA500, #FFB733);
 }
 
+.platform-icon.igxe-icon {
+  background: linear-gradient(135deg, #1E88E5, #42A5F5);
+}
+
 .platform-info {
   flex: 1;
 }

@@ -28,6 +28,14 @@
       </div>
     </el-form-item>
 
+    <el-form-item>
+      <el-button type="primary" plain @click="openPhoneLogin" style="width: 100%;">
+        手机号登录（免抓包）
+      </el-button>
+    </el-form-item>
+
+    <C5PhoneLoginDialog v-model="phoneLoginVisible" @success="onPhoneLoginSuccess" />
+
     <el-form-item label="自动登录">
       <el-switch
         v-model="autoLoginEnabled"
@@ -143,16 +151,18 @@
 </template>
 
 <script>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import useC5GameForm from './useC5GameForm.js'
 import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
+import C5PhoneLoginDialog from './C5PhoneLoginDialog.vue'
 
 export default {
   name: 'C5GameForm',
   components: {
     Grid,
     Loading,
-    CircleCheck
+    CircleCheck,
+    C5PhoneLoginDialog
   },
   props: {
     form: {
@@ -171,6 +181,32 @@ export default {
   emits: ['update:form', 'update:proxyAddress', 'token-success'],
   setup(props, { emit }) {
     const c5FormState = useC5GameForm(props, { emit })
+
+    // 手机号验证码登录（免抓包）：登录成功后把返回的令牌/设备信息填进表单并触发保存
+    const phoneLoginVisible = ref(false)
+    const openPhoneLogin = () => { phoneLoginVisible.value = true }
+    const onPhoneLoginSuccess = (data) => {
+      emit('update:form', {
+        ...props.form,
+        steamID: data.steamid || data.steamID || props.form.steamID,
+        c5gameAccessToken: data.x_access_token,
+        c5gameDeviceId: data.x_device_id,
+        c5gameDeviceModel: data.x_device_model,
+        c5gameDeviceOs: data.x_device_os,
+        c5gameUserAgent: data.user_agent,
+        c5gameAppVersionCode: data.x_app_version_code,
+        c5gameAppChannel: data.x_app_channel,
+        c5gameSource: data.x_source,
+        c5gameSign: data.x_sign || '',
+        c5gameRdi: data.rdi || '',
+        c5gameAcceptLanguage: data.accept_language,
+        c5gameXUa: data.x_ua || '',
+        c5gameStartReqTime: data.x_start_req_time || '',
+        c5gameContentType: data.content_type,
+        c5gameAcceptEncoding: data.accept_encoding
+      })
+      emit('token-success')
+    }
 
     const autoLoginEnabled = computed({
       get: () => !!props.form.c5gameAutoLogin,
@@ -195,6 +231,9 @@ export default {
 
     return {
       ...c5FormState,
+      phoneLoginVisible,
+      openPhoneLogin,
+      onPhoneLoginSuccess,
       autoLoginEnabled,
       handleAutoLoginSwitchChange
     }

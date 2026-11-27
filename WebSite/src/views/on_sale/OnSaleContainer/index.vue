@@ -35,6 +35,15 @@
             </el-icon>
             <span>IGXE</span>
           </li>
+          <li
+            :class="{ active: $route.name === 'OnSaleC5' }"
+            @click="navigateTo('/on-sale/c5')"
+          >
+            <el-icon :size="18">
+              <Shop />
+            </el-icon>
+            <span>C5GAME</span>
+          </li>
         </ul>
       </div>
     </aside>

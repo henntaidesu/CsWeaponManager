@@ -2,314 +2,259 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
+import { IGXE_TABS } from './tabs.js'
 
 export function useOnSaleIGXE() {
-  // 状态管理
   const loading = ref(false)
-  const updating = ref(false)
-  const onSaleData = ref([])
-  const searchText = ref('')
-  const weaponTypeFilter = ref('')
-  const floatRangeFilter = ref('')
-  const displayMode = ref('card')
+  const submitting = ref(false)
   const accountList = ref([])
   const selectedAccount = ref('')
+  const searchText = ref('')
+  const selectedTab = ref('sale')
+  const rows = ref([])
+  const counts = ref({})
+  const selection = ref([])
 
-  // 弹窗相关
-  const updatePriceDialogVisible = ref(false)
-  const previewVisible = ref(false)
-  const selectedItem = ref(null)
-  const previewItem = ref(null)
-  const updatePriceForm = ref({
-    newPrice: ''
+  // 改价弹窗：每件一行，可编辑字段由当前分类的 reprice.fields 决定
+  const repriceVisible = ref(false)
+  const repriceForms = ref([])
+
+  const tabs = IGXE_TABS
+  const currentTab = computed(() => tabs.find(t => t.value === selectedTab.value) || tabs[0])
+  const steamId = computed(() => accountList.value.find(a => a.id === selectedAccount.value)?.steam_id || '')
+
+  const displayRows = computed(() => {
+    const keyword = searchText.value.trim().toLowerCase()
+    if (!keyword) return rows.value
+    return rows.value.filter(r =>
+      (r.market_name || '').toLowerCase().includes(keyword) ||
+      (r.market_hash_name || '').toLowerCase().includes(keyword)
+    )
   })
 
-  // 统计数据
-  const onSaleStats = computed(() => {
-    const totalCount = onSaleData.value.length
-    const totalPrice = onSaleData.value.reduce((sum, item) => sum + parseFloat(item.sale_price || 0), 0)
-    const avgPrice = totalCount > 0 ? (totalPrice / totalCount) : 0
-    const expectedProfit = onSaleData.value.reduce((sum, item) => {
-      if (item.buy_price) {
-        return sum + (parseFloat(item.sale_price) - parseFloat(item.buy_price))
-      }
-      return sum
-    }, 0)
-
-    return {
-      totalCount,
-      totalPrice: totalPrice.toFixed(2),
-      avgPrice: avgPrice.toFixed(2),
-      expectedProfit: expectedProfit.toFixed(2)
-    }
+  const stats = computed(() => {
+    const priceKey = currentTab.value.columns.find(c => c.money)?.key
+    const total = priceKey
+      ? displayRows.value.reduce((sum, r) => sum + (parseFloat(r[priceKey]) || 0), 0)
+      : 0
+    return { count: displayRows.value.length, total: total.toFixed(2) }
   })
 
-  // 当前显示数据
-  const currentDisplayData = computed(() => {
-    let filtered = onSaleData.value
-
-    // 搜索过滤
-    if (searchText.value) {
-      const search = searchText.value.toLowerCase()
-      filtered = filtered.filter(item =>
-        item.item_name?.toLowerCase().includes(search) ||
-        item.steam_hash_name?.toLowerCase().includes(search)
-      )
-    }
-
-    // 只显示IGXE平台的数据
-    filtered = filtered.filter(item => item.platform === 'igxe')
-
-    // 武器类型过滤
-    if (weaponTypeFilter.value) {
-      filtered = filtered.filter(item => item.weapon_type === weaponTypeFilter.value)
-    }
-
-    // 磨损等级过滤
-    if (floatRangeFilter.value) {
-      filtered = filtered.filter(item => item.float_range === floatRangeFilter.value)
-    }
-
-    return filtered
-  })
-
-  // 加载在售数据
-  const loadOnSaleData = async () => {
-    if (!selectedAccount.value) {
-      ElMessage.warning('请先选择IGXE账号')
-      return
-    }
-    loading.value = true
-    try {
-      const response = await axios.post(apiUrls.getOnSaleItems(), {
-        platform: 'igxe',
-        account_id: selectedAccount.value,
-        trade_type: 'sale'
-      })
-      if (response.data && response.data.success) {
-        onSaleData.value = response.data.data || []
-        ElMessage.success('加载成功')
-      } else {
-        ElMessage.error(response.data?.message || '加载失败')
-      }
-    } catch (error) {
-      console.error('加载在售数据失败:', error)
-      ElMessage.error('加载失败: ' + error.message)
-    } finally {
-      loading.value = false
-    }
-  }
-
-  // 加载IGXE账号列表
   const loadAccountList = async () => {
     try {
       const response = await axios.get(apiUrls.getIgxeAccounts())
-      if (response.data && response.data.success) {
+      if (response.data?.success) {
         accountList.value = response.data.data || []
         if (accountList.value.length > 0) {
           selectedAccount.value = accountList.value[0].id
-          loadOnSaleData()
+          loadRows()
         } else {
           ElMessage.warning('没有找到IGXE账号，请先在 设置-数据来源 添加')
         }
       }
     } catch (error) {
-      console.error('加载IGXE账号列表失败:', error)
       ElMessage.error('加载账号列表失败: ' + error.message)
     }
   }
 
-  // 切换账号
-  const handleAccountChange = () => {
-    loadOnSaleData()
-  }
-
-  // 重置筛选
-  const handleReset = () => {
-    searchText.value = ''
-    weaponTypeFilter.value = ''
-    floatRangeFilter.value = ''
-    loadOnSaleData()
-  }
-
-  // 打开改价弹窗
-  const handleUpdatePrice = (item) => {
-    selectedItem.value = item
-    updatePriceForm.value.newPrice = item.sale_price
-    updatePriceDialogVisible.value = true
-    previewVisible.value = false
-  }
-
-  // 确认改价
-  const confirmUpdatePrice = async () => {
-    if (!updatePriceForm.value.newPrice || parseFloat(updatePriceForm.value.newPrice) <= 0) {
-      ElMessage.warning('请输入有效的价格')
-      return
-    }
-
-    // 与 BUFF 同理：apiUrls 没有 updateSalePrice，调用会 TypeError，后端也无对应路由
-    ElMessage.warning('IGXE 改价功能尚未接入，请前往 IGXE 平台操作')
-    updatePriceDialogVisible.value = false
-  }
-
-  // 下架商品
-  const handleRemoveFromSale = async (item) => {
+  const loadRows = async () => {
+    if (!steamId.value) return
+    const tab = currentTab.value
+    loading.value = true
+    rows.value = []
+    selection.value = []
     try {
-      await ElMessageBox.confirm(
-        `确定要下架 "${getCardTitle(item)}" 吗？`,
-        '确认下架',
-        {
-          confirmButtonText: '确定',
-          cancelButtonText: '取消',
-          type: 'warning'
-        }
-      )
-
-      loading.value = true
-      const response = await axios.post(apiUrls.removeFromSale(), {
-        id: item.id,
-        platform: 'igxe'  // 必传：后端据此拒绝把 IGXE 订单发往悠悠有品的下架接口
-      })
-
-      if (response.data && response.data.success) {
-        ElMessage.success('下架成功')
-        previewVisible.value = false
-        loadOnSaleData()
+      const response = await axios.post(tab.list(), { steamID: steamId.value })
+      // 切走了就丢弃这次结果，避免旧分类的数据覆盖新分类
+      if (tab.value !== selectedTab.value) return
+      if (response.data?.success) {
+        rows.value = response.data.data?.items || []
+        counts.value = { ...counts.value, [tab.value]: rows.value.length }
       } else {
-        ElMessage.error(response.data?.message || '下架失败')
+        ElMessage.error(response.data?.message || '加载失败')
       }
     } catch (error) {
-      if (error !== 'cancel') {
-        console.error('下架失败:', error)
-        ElMessage.error('下架失败: ' + error.message)
-      }
+      ElMessage.error('加载失败: ' + (error.response?.data?.message || error.message))
     } finally {
-      loading.value = false
+      if (tab.value === selectedTab.value) loading.value = false
     }
   }
 
-  // 打开预览
-  const openPreview = (item) => {
-    previewItem.value = item
-    previewVisible.value = true
+  const handleAccountChange = () => {
+    counts.value = {}
+    loadRows()
   }
 
-  // 工具函数
-  const getWeaponImage = (steamHashName) => {
-    if (!steamHashName) return null
-    return `${API_CONFIG.baseURL}/weapon_imgs/${encodeURIComponent(steamHashName)}.png`
+  const handleTabChange = (value) => {
+    if (selectedTab.value === value) return
+    selectedTab.value = value
+    loadRows()
   }
 
-  const handleImageError = (e, steamHashName) => {
-    e.target.style.display = 'none'
+  const handleSelectionChange = (val) => {
+    selection.value = val
   }
 
-  const getCardTitle = (item) => {
-    if (!item) return ''
-    return item.item_name || item.steam_hash_name || '未知物品'
-  }
-
-  const getItemTitle = (item) => {
-    return getCardTitle(item)
-  }
-
-  const hasExtras = (item) => {
-    return item.sticker || item.pendant || item.rename
-  }
-
-  const parseStickers = (stickerData) => {
-    if (!stickerData) return []
-    try {
-      if (typeof stickerData === 'string') {
-        return JSON.parse(stickerData)
+  // 提交写操作；Spider 返回 needConfirmLowPrice / needConfirm 时弹二次确认后带确认标记重发
+  const postWithConfirm = async (url, payload) => {
+    const send = async (confirmed) => {
+      try {
+        const res = await axios.post(url, confirmed ? { ...payload, confirmLowPrice: true, confirmed: true } : payload)
+        return res.data
+      } catch (error) {
+        if (error.response?.data) return error.response.data
+        throw error
       }
-      return Array.isArray(stickerData) ? stickerData : []
-    } catch (e) {
-      return []
     }
-  }
-
-  const parsePendant = (pendantData) => {
-    if (!pendantData) return null
-    try {
-      if (typeof pendantData === 'string') {
-        return JSON.parse(pendantData)
+    let data = await send(false)
+    if (!data.success && (data.needConfirmLowPrice || data.needConfirm)) {
+      try {
+        await ElMessageBox.confirm(data.message, '价格确认', {
+          confirmButtonText: '继续提交',
+          cancelButtonText: '返回修改',
+          type: 'warning'
+        })
+      } catch {
+        return null
       }
-      return pendantData
-    } catch (e) {
-      return null
+      data = await send(true)
+    }
+    return data
+  }
+
+  const openReprice = (targets) => {
+    const list = targets && targets.length ? targets : selection.value
+    if (!list.length) {
+      ElMessage.warning('请先选择饰品')
+      return
+    }
+    const fields = currentTab.value.reprice.fields
+    repriceForms.value = list.map(row => {
+      const form = { row }
+      fields.forEach(f => { form[f.key] = row[f.key] ?? '' })
+      return form
+    })
+    repriceVisible.value = true
+  }
+
+  const confirmReprice = async () => {
+    const { reprice } = currentTab.value
+    const items = []
+    for (const form of repriceForms.value) {
+      const item = { ...form.row }
+      for (const f of reprice.fields) {
+        const num = Number(form[f.key])
+        if (!(num > 0) || (f.integer && !Number.isInteger(num))) {
+          ElMessage.warning(`${form.row.market_name || form.row.id} 的${f.label}无效`)
+          return
+        }
+        item[f.key] = form[f.key]
+      }
+      items.push(item)
+    }
+    submitting.value = true
+    try {
+      const data = await postWithConfirm(reprice.url(), { steamID: steamId.value, items })
+      if (!data) return
+      if (data.success) {
+        ElMessage.success(data.message || '修改成功')
+        repriceVisible.value = false
+        loadRows()
+      } else {
+        ElMessage.error(data.message || '修改失败')
+      }
+    } catch (error) {
+      ElMessage.error('修改失败: ' + error.message)
+    } finally {
+      submitting.value = false
     }
   }
 
-  const getPlatformLabel = (platform) => {
-    const labels = {
-      'yyyp': '悠悠有品',
-      'buff': 'BUFF',
-      'csfloat': 'CSFloat'
+  const runAction = async (action, targets) => {
+    const list = targets && targets.length ? targets : selection.value
+    if (!list.length) {
+      ElMessage.warning('请先选择饰品')
+      return
     }
-    return labels[platform] || platform
-  }
-
-  const getPlatformTagType = (platform) => {
-    const types = {
-      'yyyp': 'success',
-      'buff': 'warning',
-      'csfloat': 'info'
+    const title = list.length === 1 ? `“${list[0].market_name || list[0].id}”` : `选中的 ${list.length} 件`
+    try {
+      await ElMessageBox.confirm(`确定要${action.confirm}${title}吗？`, `确认${action.confirm}`, {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      })
+    } catch {
+      return
     }
-    return types[platform] || 'default'
+    submitting.value = true
+    try {
+      const data = await postWithConfirm(action.url(), {
+        steamID: steamId.value,
+        ids: list.map(r => r.id),
+        items: list
+      })
+      if (!data) return
+      if (data.success) {
+        ElMessage.success(data.message || `${action.label}成功`)
+        loadRows()
+      } else {
+        ElMessage.error(data.message || `${action.label}失败`)
+      }
+    } catch (error) {
+      ElMessage.error(`${action.label}失败: ` + error.message)
+    } finally {
+      submitting.value = false
+    }
   }
 
-  const formatOnSaleTime = (time) => {
-    if (!time) return ''
-    const date = new Date(time)
-    const now = new Date()
-    const diff = now - date
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-
-    if (days === 0) return '今天上架'
-    if (days === 1) return '昨天上架'
-    if (days < 7) return `${days}天前`
-    return date.toLocaleDateString('zh-CN')
+  const getImage = (row) => {
+    if (row.icon_url) return row.icon_url
+    if (!row.market_hash_name) return null
+    return `${API_CONFIG.baseURL}/weapon_imgs/${encodeURIComponent(row.market_hash_name)}.png`
   }
 
-  onMounted(() => {
-    loadAccountList()
-  })
+  const formatCell = (row, col) => {
+    const value = row[col.key]
+    if (value === null || value === undefined || value === '') return '-'
+    if (col.money) return `¥${(parseFloat(value) || 0).toFixed(2)}`
+    return col.suffix ? `${value}${col.suffix}` : value
+  }
+
+  const accessoryNames = (value) => {
+    if (!value) return []
+    let list = value
+    if (typeof value === 'string') {
+      try { list = JSON.parse(value) } catch { return [] }
+    }
+    return Array.isArray(list) ? list.map(s => s.name).filter(Boolean) : []
+  }
+
+  onMounted(loadAccountList)
 
   return {
+    tabs,
+    loading,
+    submitting,
     accountList,
     selectedAccount,
-    loadAccountList,
-    handleAccountChange,
-    loading,
-    updating,
-    onSaleData,
     searchText,
-    weaponTypeFilter,
-    floatRangeFilter,
-    displayMode,
-    updatePriceDialogVisible,
-    previewVisible,
-    selectedItem,
-    previewItem,
-    updatePriceForm,
-    onSaleStats,
-    currentDisplayData,
-    loadOnSaleData,
-    handleReset,
-    handleUpdatePrice,
-    confirmUpdatePrice,
-    handleRemoveFromSale,
-    openPreview,
-    getWeaponImage,
-    handleImageError,
-    getCardTitle,
-    getItemTitle,
-    hasExtras,
-    parseStickers,
-    parsePendant,
-    getPlatformLabel,
-    getPlatformTagType,
-    formatOnSaleTime
+    selectedTab,
+    currentTab,
+    counts,
+    selection,
+    displayRows,
+    stats,
+    repriceVisible,
+    repriceForms,
+    loadRows,
+    handleAccountChange,
+    handleTabChange,
+    handleSelectionChange,
+    openReprice,
+    confirmReprice,
+    runAction,
+    getImage,
+    formatCell,
+    accessoryNames
   }
 }

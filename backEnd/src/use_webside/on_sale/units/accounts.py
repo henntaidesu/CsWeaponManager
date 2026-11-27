@@ -133,3 +133,21 @@ class OnSaleAccounts:
                 'success': False,
                 'message': f'获取IGXE账号列表失败: {str(e)}'
             }), 500
+
+    @staticmethod
+    def get_c5_accounts():
+        """获取C5GAME账号列表"""
+        try:
+            db = DatabaseManager()
+            results = db.execute_query(
+                "SELECT dataID, dataName, steamID FROM config WHERE key1 = ? AND key2 = ? ORDER BY dataID",
+                ('c5game', 'config')
+            )
+            accounts = [
+                {'id': row[0], 'name': row[1] or f"账号{row[0]}", 'steam_id': row[2], 'item_count': 0}
+                for row in results
+                if len(row) > 2 and row[2]
+            ]
+            return jsonify({'success': True, 'data': accounts}), 200
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'获取C5GAME账号列表失败: {str(e)}'}), 500
