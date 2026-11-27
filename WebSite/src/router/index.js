@@ -265,18 +265,28 @@ const router = createRouter({
   routes
 })
 
-// 检查登录状态
-async function checkLoginRequired() {
+// 检查登录状态（会话由服务端 HttpOnly cookie 维护，这里只问服务端结果）
+async function checkLoginStatus() {
   try {
     const response = await axios.get(apiUrls.loginSettings())
     if (response.data.success) {
-      return response.data.data.enableLogin || false
+      return {
+        required: response.data.data.enableLogin || false,
+        sessionValid: response.data.data.sessionValid || false
+      }
     }
-    return false
+    return { required: false, sessionValid: false }
   } catch (error) {
     console.error('检查登录状态失败:', error)
-    return false
+    // 401 说明服务端要求登录
+    return { required: error.response?.status === 401, sessionValid: false }
   }
+}
+
+function clearLocalLoginState() {
+  localStorage.removeItem('isLoggedIn')
+  localStorage.removeItem('username')
+  localStorage.removeItem('loginTime')
 }
 
 // 全局路由守卫
@@ -286,43 +296,29 @@ router.beforeEach(async (to, from, next) => {
     next()
     return
   }
-  
-  // 检查是否需要登录验证
-  const loginRequired = await checkLoginRequired()
-  
-  if (!loginRequired) {
-    // 不需要登录，直接通过
+
+  const { required, sessionValid } = await checkLoginStatus()
+
+  if (!required || sessionValid) {
     next()
     return
   }
-  
-  // 需要登录，检查是否已登录
-  const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true'
-  const loginTime = localStorage.getItem('loginTime')
-  
-  // 检查登录是否过期（24小时）
-  if (isLoggedIn && loginTime) {
-    const now = new Date().getTime()
-    const elapsed = now - parseInt(loginTime)
-    const maxAge = 24 * 60 * 60 * 1000 // 24小时
-    
-    if (elapsed > maxAge) {
-      // 登录已过期
-      localStorage.removeItem('isLoggedIn')
-      localStorage.removeItem('username')
-      localStorage.removeItem('loginTime')
-      next('/login')
-      return
-    }
-  }
-  
-  if (isLoggedIn) {
-    // 已登录，允许访问
-    next()
-  } else {
-    // 未登录，跳转到登录页
-    next('/login')
-  }
+
+  // 需要登录但服务端会话无效（未登录 / 已过期 / 密码已修改）
+  clearLocalLoginState()
+  next('/login')
 })
+
+// 接口返回 401（会话失效）时回到登录页
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401 && router.currentRoute.value.path !== '/login') {
+      clearLocalLoginState()
+      router.push('/login')
+    }
+    return Promise.reject(error)
+  }
+)
 
 export default router

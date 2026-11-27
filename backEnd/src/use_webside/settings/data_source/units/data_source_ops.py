@@ -5,11 +5,74 @@
 from flask import jsonify, request
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
 import time
 import random
 from datetime import datetime
 import json
+import re
+
+
+# ---------------------------------------------------------------- 凭据打码
+# 列表接口返回的 config 里，凭据类字段只给打码值；前端原样提交打码值时保存处保留原值
+MASK_PREFIX = '******'
+_MASKED_RE = re.compile(r'^\*{6}.{0,4}$', re.S)
+_SENSITIVE_KEYWORDS = ('cookie', 'token', 'password', 'sessionid', 'authorization', 'secret', 'api_key', 'apikey')
+_SENSITIVE_EXACT = {'sk'}
+
+
+def is_sensitive_key(key):
+    """按字段名判断是否凭据类字段（悠悠的 yyyp_ 前缀忽略；*Method 这类取值方式字段除外）"""
+    k = str(key or '').lower()
+    if k.startswith('yyyp_'):
+        k = k[5:]
+    if k.endswith('method'):
+        return False
+    return k in _SENSITIVE_EXACT or any(word in k for word in _SENSITIVE_KEYWORDS)
+
+
+def mask_secret(value):
+    """打码为 ******后4位；短值只给 ******"""
+    s = str(value)
+    return MASK_PREFIX + (s[-4:] if len(s) > 8 else '')
+
+
+def is_masked(value):
+    return isinstance(value, str) and bool(_MASKED_RE.match(value))
+
+
+def mask_config(config):
+    """返回打码后的 config 副本（只处理非空字符串值）"""
+    if not isinstance(config, dict):
+        return config
+    return {k: (mask_secret(v) if is_sensitive_key(k) and isinstance(v, str) and v else v)
+            for k, v in config.items()}
+
+
+def restore_masked(new_config, old_config):
+    """
+    新提交的 config 里仍是打码值的字段，换回数据库里的原值。
+    优先取同名字段；没有同名字段（前端换了字段名，例如 cookie → baseCookies）时，
+    按「打码后相同」在原凭据里找唯一匹配；都找不到就丢弃该字段，避免把打码值写进库。
+    """
+    if not isinstance(new_config, dict):
+        return new_config
+    old_config = old_config if isinstance(old_config, dict) else {}
+    merged = {}
+    for key, value in new_config.items():
+        if not is_masked(value):
+            merged[key] = value
+            continue
+        old_value = old_config.get(key)
+        if isinstance(old_value, str) and old_value and mask_secret(old_value) == value:
+            merged[key] = old_value
+            continue
+        candidates = {v for k, v in old_config.items()
+                      if is_sensitive_key(k) and isinstance(v, str) and v and mask_secret(v) == value}
+        if len(candidates) == 1:
+            merged[key] = candidates.pop()
+        else:
+            Log().write_log(f"数据源保存：字段 {key} 为打码值且找不到原值，已忽略该字段", 'warning')
+    return merged
 
 
 class DataSourceOps:
@@ -46,7 +109,7 @@ class DataSourceOps:
             Log().write_log(f"测试数据源连接失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'连接测试失败: {str(e)}'
+                'message': '连接测试失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -56,10 +119,8 @@ class DataSourceOps:
             data = request.get_json()
 
             # 验证数据源是否存在且启用
-            check_sql = f"SELECT dataName, status FROM config WHERE dataID = {data_id} LIMIT 1"
-
             db = DatabaseManager()
-            result = db.execute_query(check_sql, ())
+            result = db.execute_query("SELECT dataName, status FROM config WHERE dataID = ? LIMIT 1", (data_id,))
 
             if not result:
                 return jsonify({
@@ -100,7 +161,7 @@ class DataSourceOps:
             Log().write_log(f"采集数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'采集失败: {str(e)}'
+                'message': '采集失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -111,27 +172,18 @@ class DataSourceOps:
             enabled = data.get('enabled', True)
             status = '1' if enabled else '0'
 
-            update_sql = f"UPDATE config SET status = '{status}' WHERE dataID = {data_id}"
+            DatabaseManager().execute_update("UPDATE config SET status = ? WHERE dataID = ?", (status, data_id))
 
-            db = DatabaseManager()
-            ok = Date_base().update(update_sql)
-
-            if ok is True:
-                return jsonify({
-                    'success': True,
-                    'message': f'数据源已{"启用" if enabled else "禁用"}'
-                }), 200
-            else:
-                return jsonify({
-                    'success': False,
-                    'message': '更新状态失败'
-                }), 500
+            return jsonify({
+                'success': True,
+                'message': f'数据源已{"启用" if enabled else "禁用"}'
+            }), 200
 
         except Exception as e:
             Log().write_log(f"切换数据源状态失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -160,13 +212,7 @@ class DataSourceOps:
                 }), 404
 
             data_id, data_name = rows[0]
-            update_sql = f"UPDATE config SET status = '0' WHERE dataID = {int(data_id)}"
-            ok = Date_base().update(update_sql)
-            if ok is not True:
-                return jsonify({
-                    'success': False,
-                    'message': '暂停数据源失败'
-                }), 500
+            db.execute_update("UPDATE config SET status = '0' WHERE dataID = ?", (int(data_id),))
 
             Log().write_log(
                 f"数据源已自动暂停: {data_name} (ID: {data_id}, type: {source_type}, steamID: {steam_id})，原因: {reason or '未提供'}",
@@ -181,7 +227,7 @@ class DataSourceOps:
             Log().write_log(f"暂停数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -217,14 +263,11 @@ class DataSourceOps:
                 config = {}
 
             config["x_access_token"] = access_token
-            updated_value = json.dumps(config, ensure_ascii=False).replace("'", "''")
-            update_sql = f"UPDATE config SET value = '{updated_value}' WHERE dataID = {int(data_id)} AND key2 = 'config'"
-            ok = Date_base().update(update_sql)
-            if ok is not True:
-                return jsonify({
-                    'success': False,
-                    'message': '更新 accessToken 失败'
-                }), 500
+            # 参数化写入：MySQL 会把字面量里的 \" 当转义吃掉，导致嵌套 JSON 损坏
+            db.execute_update(
+                "UPDATE config SET value = ? WHERE dataID = ? AND key2 = 'config'",
+                (json.dumps(config, ensure_ascii=False), int(data_id)),
+            )
 
             return jsonify({
                 'success': True,
@@ -235,5 +278,5 @@ class DataSourceOps:
             Log().write_log(f"更新 C5 accessToken 失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500

@@ -74,8 +74,9 @@ class BuyData:
         try:
             data = request.get_json() or {}
             filters = data.get('filters', {})
-            min_offset = data.get('min', 0)
-            max_limit = data.get('max', 20)
+            # LIMIT/OFFSET 直接拼进 SQL，必须先转成整数
+            min_offset = max(int(data.get('min', 0) or 0), 0)
+            max_limit = max(int(data.get('max', 20) or 20), 0)
 
             where_clause, params = BuyData._build_filter_clauses(filters)
 
@@ -95,7 +96,7 @@ class BuyData:
             return jsonify([]), 200
         except Exception as e:
             print(f"获取购入筛选数据失败: {e}")
-            return jsonify({"success": False, "message": str(e)}), 500
+            return jsonify({"success": False, "message": "获取购入数据失败"}), 500
 
     @staticmethod
     def count_buy_number():
@@ -135,18 +136,26 @@ class BuyData:
             data = request.get_json()
             weapon_types = data.get('weapon_types', [])
             float_ranges = data.get('float_ranges', [])
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
+
+            if isinstance(weapon_types, str):
+                weapon_types = [weapon_types]
+            if isinstance(float_ranges, str):
+                float_ranges = [float_ranges]
 
             conditions = []
+            params = []
 
-            if weapon_types and len(weapon_types) > 0:
-                weapon_type_conditions = "', '".join(weapon_types)
-                conditions.append(f"weapon_type IN ('{weapon_type_conditions}')")
+            if weapon_types:
+                placeholders = ','.join(['?' for _ in weapon_types])
+                conditions.append(f"weapon_type IN ({placeholders})")
+                params.extend(weapon_types)
 
-            if float_ranges and len(float_ranges) > 0:
-                float_range_conditions = "', '".join(float_ranges)
-                conditions.append(f"float_range IN ('{float_range_conditions}')")
+            if float_ranges:
+                placeholders = ','.join(['?' for _ in float_ranges])
+                conditions.append(f"float_range IN ({placeholders})")
+                params.extend(float_ranges)
 
             if not conditions:
                 return jsonify({
@@ -163,8 +172,8 @@ class BuyData:
             db = Date_base()
 
             count_sql = f"SELECT COUNT(*) FROM buy WHERE {where_clause}"
-            success, count_result = db.select(count_sql)
-            total = count_result[0][0] if success and count_result else 0
+            count_result = db.execute_query(count_sql, tuple(params))
+            total = count_result[0][0] if count_result else 0
 
             data_sql = f"""
             SELECT ID, weapon_name, weapon_type, item_name, weapon_float, float_range,
@@ -175,10 +184,10 @@ class BuyData:
             ORDER BY order_time DESC
             LIMIT {page_size} OFFSET {offset}
             """
-            success2, data_result = db.select(data_sql)
+            data_result = db.execute_query(data_sql, tuple(params))
 
             records = []
-            if success2 and data_result:
+            if data_result:
                 for row in data_result:
                     records.append([
                         row[0], row[1], row[2], row[3], row[4], row[5],
@@ -199,7 +208,7 @@ class BuyData:
             print(f"按类型和磨损等级搜索失败: {e}")
             return jsonify({
                 'success': False,
-                'message': str(e),
+                'message': '搜索失败',
                 'data': [],
                 'total': 0
             }), 500

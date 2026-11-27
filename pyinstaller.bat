@@ -91,10 +91,13 @@ if exist "WebSite" (
 
 :: Package backEnd.py
 :: --add-data 将前端构建产物 (WebSite/dist) 一并打包进 exe，运行时解压到 sys._MEIPASS
+:: --runtime-tmpdir 让它解压到 exe 旁边的 runtime\backEnd，而不是默认的 %TEMP%（会被系统清理掏空，
+:: 原因见 backEnd/src/units/meipass_lock.py）。%% 是批处理里的转义：传给 PyInstaller 的是
+:: %_PYI_ARCHIVE_FILE%，留给 exe 启动时由引导程序展开，写成单个 % 会在这里就被展开成空串
 echo.
 echo [1/2] Packaging backEnd.exe (含 Web 页面资源)...
 cd backEnd
-pyinstaller --onefile --clean --noconfirm --add-data "..\WebSite\dist;WebSite/dist" backEnd.py --distpath "..\Releases\%VERSION%"
+pyinstaller --onefile --clean --noconfirm --add-data "..\WebSite\dist;WebSite/dist" --runtime-tmpdir "%%_PYI_ARCHIVE_FILE%%\..\runtime\backEnd" backEnd.py --distpath "..\Releases\%VERSION%"
 if %errorlevel% neq 0 (
     echo Error: Failed to package backEnd.py
     cd ..
@@ -180,12 +183,8 @@ if exist "Releases\conf.ini" (
     echo Warning: conf.ini not found in Releases folder
 )
 
-if exist "Releases\cswm.p12" (
-    copy "Releases\cswm.p12" "Releases\%VERSION%\cswm.p12"
-    echo cswm.p12 copied successfully
-) else (
-    echo Warning: cswm.p12 not found in Releases folder
-)
+:: 不再随包分发 cswm.p12：那是所有用户共用的抓包根证书私钥，拿到发布包的人就能对装过它的设备做 HTTPS 中间人。
+:: Spider 首次需要时会在本机生成独立的 CA（见 Spider/src/get_app_token/SSL_Proxy.py）
 
 :: Copy update.bat
 if exist "update.bat" (
@@ -210,13 +209,7 @@ if exist "Documents" (
 if not exist "Releases\%VERSION%\log" mkdir "Releases\%VERSION%\log"
 echo log directory created successfully
 
-:: Copy existing logs if they exist
-if exist "logs" (
-    xcopy "logs" "Releases\%VERSION%\logs" /E /I /H /Y
-    echo logs folder copied successfully
-) else (
-    echo Warning: logs folder not found in root directory
-)
+:: 不复制构建机上的 logs：日志里可能有账号、steamId、token 片段，会随公开发布包泄露
 
 :: Clean up build artifacts
 echo.

@@ -5,6 +5,7 @@ import { Loading, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
 import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
+import { postChangePrice } from '@/utils/lowPriceConfirm.js'
 import RentFormYYYP from '@/views/Inventory/RentFormYYYP/index.vue'
 import OfferProcessing from './OfferProcessing/index.vue'
 import RentedOut from './RentedOut/index.vue'
@@ -987,14 +988,15 @@ export default {
           }
         }
 
-        // 使用批量改价API（传递单个商品）
-        const response = await axios.post(apiUrls.yyypBatchChangePrice(), {
+        // 使用批量改价API（传递单个商品）；低于原价 70% 时先确认并带 confirmLowPrice
+        const response = await postChangePrice(apiUrls.yyypBatchChangePrice(), {
           steamId: steamId.value,
           priceUpdates: [{
             id: selectedItem.value.id,
             newPrice: priceFloat.toFixed(2)
           }]
-        })
+        }, [{ name: getCardTitle(selectedItem.value), oldPrice: selectedItem.value.sale_price, newPrice: priceFloat }])
+        if (!response) return
 
         if (response.data && response.data.success) {
           // 检查具体结果
@@ -1182,6 +1184,22 @@ export default {
       }
     }
 
+    // 租赁/转租改价：短租租金、长租租金、押金分别与当前值比较，用于低价确认
+    const buildRentLowPriceItems = (originalItems, formItems) => {
+      const list = []
+      formItems.forEach((formItem, index) => {
+        const originalItem = originalItems[index]
+        if (!originalItem) return
+        const title = getCardTitle(originalItem)
+        list.push(
+          { name: `${title}（短租租金）`, oldPrice: originalItem.short_lease_amount, newPrice: formItem.shortRentPrice },
+          { name: `${title}（长租租金）`, oldPrice: originalItem.long_lease_amount, newPrice: formItem.longRentPrice },
+          { name: `${title}（押金）`, oldPrice: originalItem.deposit_amount, newPrice: formItem.depositPrice }
+        )
+      })
+      return list
+    }
+
     // 提交租赁改价（此处省略了具体实现，太长了）
     const confirmRentPriceUpdate = async (submitData) => {
 
@@ -1235,7 +1253,8 @@ export default {
         const apiUrl = apiUrls.yyypChangeRentPrice()
 
         // 发送改价请求
-        const response = await axios.post(apiUrl, requestData)
+        const response = await postChangePrice(apiUrl, requestData, buildRentLowPriceItems(itemsToProcess, submitData.items))
+        if (!response) return
 
         if (response.data && response.data.success) {
           ElMessage.success(isBatch ? '批量改价成功' : '改价成功')
@@ -1308,7 +1327,8 @@ export default {
         const apiUrl = apiUrls.yyypChangeSubleasePrice()
 
         // 发送改价请求
-        const response = await axios.post(apiUrl, requestData)
+        const response = await postChangePrice(apiUrl, requestData, buildRentLowPriceItems(itemsToProcess, submitData.items))
+        if (!response) return
 
         if (response.data && response.data.success) {
           ElMessage.success(isBatch ? '批量转租改价成功' : '转租改价成功')
@@ -1608,14 +1628,20 @@ export default {
           }
         }
 
-        // 调用批量改价API
-        const response = await axios.post(
+        // 调用批量改价API；任一新价格低于原价 70% 时先确认并带 confirmLowPrice
+        const response = await postChangePrice(
           apiUrls.yyypBatchChangePrice(),
           {
             steamId: steamId.value,
             priceUpdates: priceUpdates
-          }
+          },
+          selectedItems.value.map((item, index) => ({
+            name: getCardTitle(item),
+            oldPrice: item.sale_price,
+            newPrice: priceUpdates[index].newPrice
+          }))
         )
+        if (!response) return
 
         if (response.data && response.data.success) {
           // 检查每个商品的改价结果

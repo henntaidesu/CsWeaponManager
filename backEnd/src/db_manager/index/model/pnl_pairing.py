@@ -52,6 +52,11 @@ class PnlPairingModel(BaseModel):
                 'not_null': False,
                 'comment': '关联 sell 表 ID_sub（复合主键）'
             },
+            'sell_from': {
+                'type': 'TEXT',
+                'not_null': False,
+                'comment': '出售平台快照（sell.from）；老数据为空，查询时按 ID 兼容'
+            },
             'data_user': {
                 'type': 'TEXT',
                 'not_null': False,
@@ -128,6 +133,14 @@ class PnlPairingModel(BaseModel):
             {
                 'name': 'pnl_pairing_idx_sell',
                 'columns': ['sell_id', 'sell_id_sub']
+            },
+            {
+                # 一条出售记录只能被配对一次（防并发重复配对）。
+                # 注意：SQL 中 NULL 互不相等，sell_id_sub / sell_from 为空的行不受该约束，
+                # 这部分由 pnl_engine 的进程内锁保证
+                'name': 'pnl_pairing_uq_sell',
+                'columns': ['sell_id', 'sell_id_sub', 'sell_from'],
+                'unique': True,
             },
             {
                 'name': 'pnl_pairing_idx_buy',

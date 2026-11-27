@@ -5,7 +5,6 @@
 from flask import jsonify
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
 from src.units.auto_process.task_scheduler import get_scheduler
 import json
 from datetime import datetime
@@ -20,8 +19,7 @@ class AutoManagerOps:
         if not data_id:
             return None
         db = DatabaseManager()
-        query_sql = f"SELECT status FROM config WHERE dataID = {int(data_id)}"
-        result = db.execute_query(query_sql, ())
+        result = db.execute_query("SELECT status FROM config WHERE dataID = ?", (int(data_id),))
         if not result:
             return None
         return str(result[0][0])
@@ -80,8 +78,8 @@ class AutoManagerOps:
             db = DatabaseManager()
 
             # 查询当前状态和配置
-            query_sql = f"SELECT status, key1, value FROM config WHERE dataID = {task_id} AND key2 = 'auto_manager'"
-            result = db.execute_query(query_sql, ())
+            result = db.execute_query(
+                "SELECT status, key1, value FROM config WHERE dataID = ? AND key2 = 'auto_manager'", (task_id,))
 
             if not result:
                 return jsonify({
@@ -112,24 +110,24 @@ class AutoManagerOps:
                     next_run = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
                     config['nextRun'] = next_run
 
-                    config_json = json.dumps(config, ensure_ascii=False).replace("'", "''")
-                    update_sql = f"""
-                    UPDATE config
-                    SET status = '{new_status}', value = '{config_json}'
-                    WHERE dataID = {task_id} AND key2 = 'auto_manager'
-                    """
+                    config_json = json.dumps(config, ensure_ascii=False)
+                    update_sql = "UPDATE config SET status = ?, value = ? WHERE dataID = ? AND key2 = 'auto_manager'"
+                    update_params = (new_status, config_json, task_id)
                 except Exception as e:
                     Log().write_log(f"设置下次执行时间失败: {str(e)}", 'error')
-                    update_sql = f"UPDATE config SET status = '{new_status}' WHERE dataID = {task_id} AND key2 = 'auto_manager'"
+                    update_sql = "UPDATE config SET status = ? WHERE dataID = ? AND key2 = 'auto_manager'"
+                    update_params = (new_status, task_id)
             else:
-                update_sql = f"UPDATE config SET status = '{new_status}' WHERE dataID = {task_id} AND key2 = 'auto_manager'"
+                update_sql = "UPDATE config SET status = ? WHERE dataID = ? AND key2 = 'auto_manager'"
+                update_params = (new_status, task_id)
 
-            update_result = Date_base().update(update_sql)
+            db.execute_update(update_sql, update_params)
+            update_result = True
 
             if update_result is True:
                 # 重新查询任务以获取最新的执行时间
-                query_sql = f"SELECT value FROM config WHERE dataID = {task_id} AND key2 = 'auto_manager'"
-                result = db.execute_query(query_sql, ())
+                result = db.execute_query(
+                    "SELECT value FROM config WHERE dataID = ? AND key2 = 'auto_manager'", (task_id,))
 
                 next_run = None
                 last_run = None

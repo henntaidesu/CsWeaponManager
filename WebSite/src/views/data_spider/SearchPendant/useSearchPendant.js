@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
+import { escapeHtml } from '@/utils/escapeHtml.js'
 
 export function useSearchPendant() {
   const router = useRouter()
@@ -954,10 +955,10 @@ const startCrawl = async () => {
     const buyAccountName = buyAccount ? `${buyAccount.dataName || '未命名'} (${crawlForm.value.steamId})` : crawlForm.value.steamId
 
     let confirmMessage = `<div style="text-align: left; line-height: 1.8;">确定要开始查询带挂件饰品吗？<br><br>`
-    confirmMessage += `配置名称:&nbsp;&nbsp;${crawlForm.value.configName}<br>`
-    confirmMessage += `爬取账号:&nbsp;&nbsp;${crawlAccountName}<br>`
-    confirmMessage += `购买账号:&nbsp;&nbsp;${buyAccountName}<br>`
-    confirmMessage += `平台类型:&nbsp;&nbsp;${getSourceLabel(crawlForm.value.platformType)}<br>`
+    confirmMessage += `配置名称:&nbsp;&nbsp;${escapeHtml(crawlForm.value.configName)}<br>`
+    confirmMessage += `爬取账号:&nbsp;&nbsp;${escapeHtml(crawlAccountName)}<br>`
+    confirmMessage += `购买账号:&nbsp;&nbsp;${escapeHtml(buyAccountName)}<br>`
+    confirmMessage += `平台类型:&nbsp;&nbsp;${escapeHtml(getSourceLabel(crawlForm.value.platformType))}<br>`
 
     // 根据查询模式显示不同信息
     if (crawlForm.value.searchMode === 'by_weapon_id') {
@@ -967,18 +968,18 @@ const startCrawl = async () => {
       confirmMessage += `查询模式:&nbsp;&nbsp;按价格区间<br>`
       const priceMinText = crawlForm.value.priceMin !== null ? `${crawlForm.value.priceMin}元` : '不限'
       const priceMaxText = crawlForm.value.priceMax !== null ? `${crawlForm.value.priceMax}元` : '不限'
-      confirmMessage += `价格区间:&nbsp;&nbsp;${priceMinText} ~ ${priceMaxText}<br>`
+      confirmMessage += `价格区间:&nbsp;&nbsp;${escapeHtml(priceMinText)} ~ ${escapeHtml(priceMaxText)}<br>`
     }
 
-    confirmMessage += `\n查询间隔: ${customConfig['饰品自动查询间隔']} 秒`
+    confirmMessage += `\n查询间隔: ${escapeHtml(customConfig['饰品自动查询间隔'])} 秒`
     confirmMessage += `\n自动购买: ${customConfig['是否自动购买'] ? '是' : '否'}`
     // confirmMessage += `\n最大差价百分比: ${customConfig['最大差价百分比']}%`  // 已废弃
-    confirmMessage += `\n最大溢价: ${customConfig['最大溢价']} 元`
+    confirmMessage += `\n最大溢价: ${escapeHtml(customConfig['最大溢价'])} 元`
     confirmMessage += `\n印花板: ${customConfig['印花板'] ? '是' : '否'}`
     confirmMessage += `\n高光: ${customConfig['高光'] ? '是' : '否'}`
-    confirmMessage += `\n收益不少于: ${customConfig['收益不少于']} 元`
+    confirmMessage += `\n收益不少于: ${escapeHtml(customConfig['收益不少于'])} 元`
     if (crawlForm.value.searchMode === 'by_price_range') {
-      confirmMessage += `\n在售不少于: ${customConfig['在售不少于']} 件`
+      confirmMessage += `\n在售不少于: ${escapeHtml(customConfig['在售不少于'])} 件`
     }
 
     await ElMessageBox.confirm(

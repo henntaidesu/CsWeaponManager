@@ -25,18 +25,14 @@ class DevToolsFilters:
                     'success': False,
                     'error': '缺少参数 key1（如 youpin、buff）'
                 }), 400
-            # 仅允许已知 key，避免注入
-            key1_escaped = key1.replace("'", "''")
-            key2_escaped = key2.replace("'", "''")
-
             db = DatabaseManager()
-            sql = f"""
+            sql = """
                 SELECT dataID, dataName, value, steamID
                 FROM config
-                WHERE key1 = '{key1_escaped}' AND key2 = '{key2_escaped}'
+                WHERE key1 = ? AND key2 = ?
                 ORDER BY dataID
             """
-            results = db.execute_query(sql, ())
+            results = db.execute_query(sql, (key1, key2))
             accounts = []
             if results:
                 for row in results:
@@ -112,20 +108,23 @@ class DevToolsFilters:
                     if not data_name:
                         data_name = steam_id
 
+                    # steamID 来自 config 表（可被用户写入），classid 来自请求参数，都要参数化
                     if classid_filter:
-                        count_sql = f"""
+                        count_sql = """
                         SELECT COUNT(*)
                         FROM steam_inventory
-                        WHERE data_user = '{steam_id}' AND if_inventory = '1' AND classid = '{classid_filter}'
+                        WHERE data_user = ? AND if_inventory = '1' AND classid = ?
                         """
+                        count_params = (steam_id, classid_filter)
                     else:
-                        count_sql = f"""
+                        count_sql = """
                         SELECT COUNT(*)
                         FROM steam_inventory
-                        WHERE data_user = '{steam_id}' AND if_inventory = '1'
+                        WHERE data_user = ? AND if_inventory = '1'
                         """
+                        count_params = (steam_id,)
 
-                    count_result = db.execute_query(count_sql, ())
+                    count_result = db.execute_query(count_sql, count_params)
                     item_count = count_result[0][0] if count_result else 0
 
                     steam_ids.append({

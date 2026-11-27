@@ -712,6 +712,21 @@ export function useDatabaseManager() {
   const handleExecuteSqlFile = async (file) => {
     if (!file) return false;
 
+    // 执行 SQL 文件会直接改库，先确认（后端也要求带 confirmed=true）
+    try {
+      await ElMessageBox.confirm(
+        `将按当前数据库后端原样执行文件「${file.name}」中的全部 SQL 语句，可能修改或删除数据。是否继续？`,
+        '执行 SQL 文件',
+        {
+          confirmButtonText: '执行',
+          cancelButtonText: '取消',
+          type: 'warning',
+        }
+      );
+    } catch (e) {
+      return false;
+    }
+
     sqlFileExecuting.value = true;
     sqlError.value = '';
     sqlMessage.value = '';
@@ -723,6 +738,7 @@ export function useDatabaseManager() {
 
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('confirmed', 'true');
 
     const startTime = Date.now();
 
@@ -925,7 +941,34 @@ export function useDatabaseManager() {
     migratingToMysql.value = true;
     dbCheckResult.value = null;
     try {
-      const response = await axios.post(apiUrls.dbManagerMigrateToMysql(), { ...mysqlForm.value });
+      let response;
+      try {
+        response = await axios.post(apiUrls.dbManagerMigrateToMysql(), { ...mysqlForm.value });
+      } catch (error) {
+        const data = error.response?.data || {};
+        if (error.response?.status !== 409 || !data.needConfirm) throw error;
+        // 目标库已有同名表：列出会被删除重建的表，用户确认后带 confirmOverwrite 重试
+        try {
+          await ElMessageBox.confirm(
+            `目标库 ${escapeHtml(mysqlForm.value.database)} 中已存在以下 ${(data.existingTables || []).length} 张同名表，`
+            + '迁移会<b>先删除这些表再重建，其中原有数据将丢失</b>：'
+            + `<br><br>${(data.existingTables || []).map(escapeHtml).join('、')}`
+            + '<br><br>确定覆盖并继续迁移吗？',
+            '覆盖目标库中的同名表',
+            {
+              confirmButtonText: '覆盖并迁移',
+              cancelButtonText: '取消',
+              type: 'error',
+              dangerouslyUseHTMLString: true,
+            }
+          );
+        } catch (e) {
+          dbCheckResult.value = { type: 'error', text: data.message || '已取消迁移' };
+          return;
+        }
+        response = await axios.post(apiUrls.dbManagerMigrateToMysql(),
+          { ...mysqlForm.value, confirmOverwrite: true });
+      }
       if (response.data.success) {
         ElMessage.success(response.data.message || '迁移完成');
         dbCheckResult.value = {

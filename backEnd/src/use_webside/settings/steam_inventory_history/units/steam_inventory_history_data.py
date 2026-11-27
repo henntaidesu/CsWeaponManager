@@ -36,24 +36,21 @@ class SteamInventoryHistoryData:
 
             # 构建 WHERE 条件
             where_conditions = []
+            params = []
 
             if trade_type and trade_type in ['+', '-']:
-                where_conditions.append(f"trade_type = '{trade_type}'")
+                where_conditions.append("trade_type = ?")
+                params.append(trade_type)
 
             if search:
-                safe_search = search.replace("'", "''")
-                where_conditions.append(
-                    f"(trade_title LIKE '%{safe_search}%' "
-                    f"OR item_name LIKE '%{safe_search}%' "
-                    f"OR weapon_name LIKE '%{safe_search}%')"
-                )
+                like = f"%{search}%"
+                where_conditions.append("(trade_title LIKE ? OR item_name LIKE ? OR weapon_name LIKE ?)")
+                params.extend([like, like, like])
 
             if start_date and end_date:
-                safe_start = start_date.replace("'", "''")
-                safe_end = end_date.replace("'", "''")
-                where_conditions.append(
-                    f"DATE(order_time) BETWEEN '{safe_start}' AND '{safe_end}'"
-                )
+                where_conditions.append("DATE(order_time) BETWEEN ? AND ?")
+                params.extend([start_date, end_date])
+            params = tuple(params)
 
             where_clause = ' AND '.join(where_conditions) if where_conditions else '1=1'
 
@@ -72,7 +69,7 @@ class SteamInventoryHistoryData:
             LIMIT {page_size} OFFSET {offset}
             """
 
-            results = db.execute_query(data_sql, ())
+            results = db.execute_query(data_sql, params)
 
             records = []
             if results:
@@ -96,7 +93,7 @@ class SteamInventoryHistoryData:
             SELECT COUNT(*) FROM steam_inventoryhistory
             WHERE {where_clause}
             """
-            count_result = db.execute_query(count_sql, ())
+            count_result = db.execute_query(count_sql, params)
             total_count = count_result[0][0] if count_result else 0
 
             # 可选统计
@@ -113,11 +110,11 @@ class SteamInventoryHistoryData:
                 WHERE {where_clause} AND trade_type = '-'
                 """
 
-                gain_result = db.execute_query(gain_sql, ())
-                loss_result = db.execute_query(loss_sql, ())
+                gain_result = db.execute_query(gain_sql, params)
+                loss_result = db.execute_query(loss_sql, params)
 
-                gain_count = gain_result[0][0] if gain_success and gain_result else 0
-                loss_count = loss_result[0][0] if loss_success and loss_result else 0
+                gain_count = gain_result[0][0] if gain_result else 0
+                loss_count = loss_result[0][0] if loss_result else 0
 
             return jsonify({
                 'success': True,
@@ -135,7 +132,7 @@ class SteamInventoryHistoryData:
             Log().write_log(f"查询Steam交易历史列表失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'error': str(e),
+                'error': '查询失败，详情请查看后端日志',
                 'data': {
                     'records': [],
                     'total': 0,

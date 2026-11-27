@@ -6,9 +6,22 @@
 from flask import jsonify, request
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
+from src.units import access_guard
 import hashlib
+import hmac
+import os
+import threading
+import time
 import traceback
+
+# scrypt 参数（n=2^14, r=8, p=1 约需 16MB 内存）
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _SCRYPT_DKLEN = 2 ** 14, 8, 1, 32
+
+# 登录失败节流：同一来源连续失败 5 次锁 5 分钟（进程内字典）
+_FAIL_LIMIT = 5
+_LOCK_SECONDS = 300
+_fail_lock = threading.Lock()
+_fail_records = {}  # client_key -> [连续失败次数, 锁定截止时间]
 
 
 class SystemSettingsLogin:
@@ -17,8 +30,7 @@ class SystemSettingsLogin:
     @staticmethod
     def _get_config_value(db, key1, key2, default_value=None):
         """从config表获取配置值"""
-        sql = f"SELECT value FROM config WHERE key1 = '{key1}' AND key2 = '{key2}'"
-        results = db.execute_query(sql, ())
+        results = db.execute_query("SELECT value FROM config WHERE key1 = ? AND key2 = ?", (key1, key2))
         if results:
             return results[0][0]
         return default_value
@@ -26,30 +38,97 @@ class SystemSettingsLogin:
     @staticmethod
     def _set_config_value(db, key1, key2, value, data_name=None):
         """设置config表配置值（存在则更新，不存在则插入）"""
-        check_sql = f"SELECT dataID FROM config WHERE key1 = '{key1}' AND key2 = '{key2}'"
-        results = db.execute_query(check_sql, ())
-        escaped_value = value.replace("'", "''")
+        results = db.execute_query("SELECT dataID FROM config WHERE key1 = ? AND key2 = ?", (key1, key2))
         if results:
             if data_name:
-                escaped_name = data_name.replace("'", "''")
-                sql = f"UPDATE config SET value = '{escaped_value}', dataName = '{escaped_name}' WHERE key1 = '{key1}' AND key2 = '{key2}'"
+                db.execute_update("UPDATE config SET value = ?, dataName = ? WHERE key1 = ? AND key2 = ?",
+                                  (value, data_name, key1, key2))
             else:
-                sql = f"UPDATE config SET value = '{escaped_value}' WHERE key1 = '{key1}' AND key2 = '{key2}'"
-            Date_base().update(sql)
+                db.execute_update("UPDATE config SET value = ? WHERE key1 = ? AND key2 = ?", (value, key1, key2))
         else:
-            escaped_name = (data_name or '').replace("'", "''")
-            sql = f"INSERT INTO config (key1, key2, value, dataName, status) VALUES ('{key1}', '{key2}', '{escaped_value}', '{escaped_name}', '1')"
-            Date_base().insert(sql)
+            db.execute_update("INSERT INTO config (key1, key2, value, dataName, status) VALUES (?, ?, ?, ?, '1')",
+                              (key1, key2, value, data_name or ''))
 
     @staticmethod
     def _hash_password(password):
-        """对密码进行MD5加密"""
-        return hashlib.md5(password.encode()).hexdigest()
+        """scrypt 哈希（随机盐），格式 scrypt$<salt_hex>$<hash_hex>"""
+        salt = os.urandom(16)
+        digest = hashlib.scrypt(password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=_SCRYPT_DKLEN)
+        return f"scrypt${salt.hex()}${digest.hex()}"
 
     @staticmethod
     def _verify_password(password, hashed):
-        """验证密码"""
-        return SystemSettingsLogin._hash_password(password) == hashed
+        """验证密码；兼容旧版不加盐的 MD5。返回 (是否通过, 是否需要升级为 scrypt)"""
+        if not password or not hashed:
+            return False, False
+        if hashed.startswith('scrypt$'):
+            try:
+                _, salt_hex, hash_hex = hashed.split('$', 2)
+                digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt_hex),
+                                        n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=len(bytes.fromhex(hash_hex)))
+            except (ValueError, TypeError):
+                return False, False
+            return hmac.compare_digest(digest.hex(), hash_hex), False
+        # 旧格式：32 位 MD5 十六进制
+        ok = hmac.compare_digest(hashlib.md5(password.encode()).hexdigest(), hashed)
+        return ok, ok
+
+    @staticmethod
+    def _check_password(db, password):
+        """校验密码是否与已保存的一致；旧 MD5 哈希校验通过后自动升级为 scrypt"""
+        stored = SystemSettingsLogin._get_config_value(db, 'user', 'password', '')
+        ok, need_upgrade = SystemSettingsLogin._verify_password(password, stored)
+        if ok and need_upgrade:
+            try:
+                SystemSettingsLogin._set_config_value(db, 'user', 'password',
+                                                      SystemSettingsLogin._hash_password(password), '登录密码')
+                Log().write_log("登录密码哈希已从 MD5 升级为 scrypt", 'info')
+            except Exception as e:
+                Log().write_log(f"升级登录密码哈希失败: {e}", 'error')
+        return ok
+
+    @staticmethod
+    def _client_key():
+        """节流用的来源标识：经 9003 / Vite 代理转发时取代理写入的真实地址"""
+        addr = request.remote_addr or ''
+        if access_guard.is_loopback_addr(addr):
+            forwarded = request.headers.get('X-Real-IP') or \
+                (request.headers.get('X-Forwarded-For') or '').split(',')[-1].strip()
+            if forwarded:
+                return forwarded
+        return addr
+
+    @staticmethod
+    def _locked_seconds(key):
+        """该来源还要锁多少秒（0 表示未锁定）"""
+        with _fail_lock:
+            record = _fail_records.get(key)
+            if record and record[1] > time.time():
+                return int(record[1] - time.time()) + 1
+            return 0
+
+    @staticmethod
+    def _record_failure(key):
+        with _fail_lock:
+            record = _fail_records.get(key)
+            if not record or (record[1] and record[1] <= time.time()):
+                record = [0, 0]
+            record[0] += 1
+            if record[0] >= _FAIL_LIMIT:
+                record[1] = time.time() + _LOCK_SECONDS
+            _fail_records[key] = record
+
+    @staticmethod
+    def _record_success(key):
+        with _fail_lock:
+            _fail_records.pop(key, None)
+
+    @staticmethod
+    def _locked_response(seconds):
+        return jsonify({
+            'success': False,
+            'message': f'密码错误次数过多，请 {seconds} 秒后再试'
+        }), 429
 
     @staticmethod
     def get_settings():
@@ -71,7 +150,9 @@ class SystemSettingsLogin:
                     'enableLogin': enable_login,
                     'username': username,
                     'password': '',
-                    'allowExternalAccess': allow_external_access
+                    'allowExternalAccess': allow_external_access,
+                    # 前端路由守卫以此判断是否已登录（会话在服务端校验，不再信任 localStorage）
+                    'sessionValid': access_guard.request_has_session(request)
                 },
                 'message': '获取登录设置成功'
             }), 200
@@ -81,7 +162,7 @@ class SystemSettingsLogin:
             Log().write_log(traceback.format_exc(), 'error')
             return jsonify({
                 'success': False,
-                'message': f'获取登录设置失败: {str(e)}'
+                'message': '获取登录设置失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -94,6 +175,13 @@ class SystemSettingsLogin:
             username = data.get('username', '')
             password = data.get('password', '')
             allow_external_access = data.get('allowExternalAccess', False)
+            current_password = data.get('currentPassword', '')
+
+            db = DatabaseManager()
+            login_on = SystemSettingsLogin._get_config_value(db, 'user', 'login', '0') == '1'
+            stored_username = SystemSettingsLogin._get_config_value(db, 'user', 'username', '') or ''
+            has_password = bool(SystemSettingsLogin._get_config_value(db, 'user', 'password', ''))
+            external_on = SystemSettingsLogin._get_config_value(db, 'user', 'external_access', '0') == '1'
 
             if enable_login:
                 if not username:
@@ -102,13 +190,30 @@ class SystemSettingsLogin:
                         'message': '启用登录验证时，用户名不能为空'
                     }), 400
 
-                if not password:
+                # 已设置过密码时留空表示不修改
+                if not password and not (login_on and has_password):
                     return jsonify({
                         'success': False,
                         'message': '启用登录验证时，密码不能为空'
                     }), 400
 
-            db = DatabaseManager()
+            # 已开启登录时，改用户名 / 改密码 / 关闭登录 / 改外网开关都要先验证当前密码
+            security_change = (not enable_login or bool(password)
+                               or (bool(username) and username != stored_username)
+                               or bool(allow_external_access) != external_on)
+            if login_on and security_change:
+                client = SystemSettingsLogin._client_key()
+                locked = SystemSettingsLogin._locked_seconds(client)
+                if locked:
+                    return SystemSettingsLogin._locked_response(locked)
+                if not SystemSettingsLogin._check_password(db, current_password):
+                    SystemSettingsLogin._record_failure(client)
+                    Log().write_log(f"保存登录设置被拒绝: 当前密码错误 - 来源 {client}", 'warning')
+                    return jsonify({
+                        'success': False,
+                        'message': '当前密码错误'
+                    }), 403
+                SystemSettingsLogin._record_success(client)
 
             SystemSettingsLogin._set_config_value(db, 'user', 'login', '1' if enable_login else '0', '登录验证开关')
 
@@ -118,22 +223,29 @@ class SystemSettingsLogin:
             if password:
                 hashed_password = SystemSettingsLogin._hash_password(password)
                 SystemSettingsLogin._set_config_value(db, 'user', 'password', hashed_password, '登录密码')
+                # 改密码后让所有旧会话失效
+                access_guard.rotate_session_secret(db)
 
             SystemSettingsLogin._set_config_value(db, 'user', 'external_access', '1' if allow_external_access else '0', '外网访问开关')
+            access_guard.invalidate_settings_cache()
 
             Log().write_log(f"登录设置已保存: enableLogin={enable_login}, username={username}, allowExternalAccess={allow_external_access}", 'info')
 
-            return jsonify({
+            response = jsonify({
                 'success': True,
                 'message': '登录设置保存成功'
-            }), 200
+            })
+            # 能保存设置说明当前操作者已获授权；开启登录时直接给他发会话，免得保存后立刻被踢回登录页
+            if enable_login:
+                access_guard.set_session_cookie(response, access_guard.create_session_token())
+            return response, 200
 
         except Exception as e:
             Log().write_log(f"保存登录设置失败: {str(e)}", 'error')
             Log().write_log(traceback.format_exc(), 'error')
             return jsonify({
                 'success': False,
-                'message': f'保存登录设置失败: {str(e)}'
+                'message': '保存登录设置失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -159,34 +271,50 @@ class SystemSettingsLogin:
                     'message': '登录验证未启用'
                 }), 403
 
+            client = SystemSettingsLogin._client_key()
+            locked = SystemSettingsLogin._locked_seconds(client)
+            if locked:
+                return SystemSettingsLogin._locked_response(locked)
+
             stored_username = SystemSettingsLogin._get_config_value(db, 'user', 'username', '')
-            stored_password = SystemSettingsLogin._get_config_value(db, 'user', 'password', '')
 
             if username != stored_username:
-                Log().write_log(f"登录失败: 用户名错误 - {username}", 'warning')
+                SystemSettingsLogin._record_failure(client)
+                Log().write_log(f"登录失败: 用户名错误 - {username} - 来源 {client}", 'warning')
                 return jsonify({
                     'success': False,
                     'message': '用户名或密码错误'
                 }), 401
 
-            if not SystemSettingsLogin._verify_password(password, stored_password):
-                Log().write_log(f"登录失败: 密码错误 - 用户: {username}", 'warning')
+            if not SystemSettingsLogin._check_password(db, password):
+                SystemSettingsLogin._record_failure(client)
+                Log().write_log(f"登录失败: 密码错误 - 用户: {username} - 来源 {client}", 'warning')
                 return jsonify({
                     'success': False,
                     'message': '用户名或密码错误'
                 }), 401
 
+            SystemSettingsLogin._record_success(client)
             Log().write_log(f"登录成功: {username}", 'info')
 
-            return jsonify({
+            response = jsonify({
                 'success': True,
                 'message': '登录成功'
-            }), 200
+            })
+            access_guard.set_session_cookie(response, access_guard.create_session_token())
+            return response, 200
 
         except Exception as e:
             Log().write_log(f"登录验证失败: {str(e)}", 'error')
             Log().write_log(traceback.format_exc(), 'error')
             return jsonify({
                 'success': False,
-                'message': f'登录验证失败: {str(e)}'
+                'message': '登录验证失败，详情请查看后端日志'
             }), 500
+
+    @staticmethod
+    def logout():
+        """退出登录：清除会话 cookie"""
+        response = jsonify({'success': True, 'message': '已退出登录'})
+        access_guard.clear_session_cookie(response)
+        return response, 200

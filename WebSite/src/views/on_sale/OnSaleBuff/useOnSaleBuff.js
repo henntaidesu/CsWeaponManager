@@ -4,6 +4,7 @@ import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
 import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
+import { postChangePrice } from '@/utils/lowPriceConfirm.js'
 
 export function useOnSaleBuff() {
   const route = useRoute()
@@ -234,13 +235,15 @@ export function useOnSaleBuff() {
 
     updating.value = true
     try {
-      const response = await axios.post(apiUrls.updateSalePrice(), {
+      // 新价格低于原价 70% 时先确认并带 confirmLowPrice
+      const response = await postChangePrice(apiUrls.updateSalePrice(), {
         id: selectedItem.value.id,
         new_price: price,  // 直接传递原始字符串
         account_id: selectedAccount.value,
         steam_asset_id: selectedItem.value.steam_asset_id,
         platform: 'buff'  // 必传：后端据此分流，缺省会拒绝
-      })
+      }, [{ name: getCardTitle(selectedItem.value), oldPrice: selectedItem.value.sale_price, newPrice: priceFloat }])
+      if (!response) return
 
       if (response.data && response.data.success) {
         ElMessage.success('改价成功')

@@ -44,6 +44,17 @@ class OnSaleItems:
                 timeout=30
             )
             if resp.status_code != 200:
+                # Spider 的业务拒绝（如改价降幅过大需确认）原样透出，前端据此弹确认框
+                try:
+                    body = resp.json() or {}
+                except ValueError:
+                    body = {}
+                if resp.status_code == 400 and body.get('message'):
+                    return jsonify({
+                        'success': False,
+                        'message': body['message'],
+                        'needConfirmLowPrice': bool(body.get('needConfirmLowPrice')),
+                    }), 400
                 return jsonify({
                     'success': False,
                     'message': f'IGXE {action}失败: HTTP {resp.status_code}'
@@ -342,7 +353,8 @@ class OnSaleItems:
                 return jsonify({'success': True, 'message': body.get('message', f'{action}成功')}), 200
             return jsonify({
                 'success': False,
-                'message': body.get('message', f'{action}失败')
+                'message': body.get('message', f'{action}失败'),
+                'needConfirmLowPrice': bool(body.get('needConfirmLowPrice')),
             }), resp.status_code if resp.status_code != 200 else 400
         except requests.exceptions.Timeout:
             return jsonify({'success': False, 'message': f'{action}请求超时'}), 500
@@ -382,6 +394,7 @@ class OnSaleItems:
                     'changePrice',
                     {
                         'steamID': steam_id,
+                        'confirmLowPrice': bool(data.get('confirmLowPrice')),
                         'items': [{
                             'id': item_id,
                             'price': new_price,
@@ -406,6 +419,7 @@ class OnSaleItems:
                 'changePrice',
                 {
                     'steamID': steam_id,
+                    'confirmLowPrice': bool(data.get('confirmLowPrice')),
                     'items': [{
                         'sell_order_id': str(item_id),
                         'assetid': str(data.get('steam_asset_id') or ''),

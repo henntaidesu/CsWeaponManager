@@ -14,8 +14,11 @@
 - 全部成功后，再把 db_type 持久化到引导配置（基础 SQLite 的 config 表）
 """
 import os
+import sqlite3
+import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 
 from flask import request, jsonify
 from src.units.log import Log
@@ -23,7 +26,7 @@ from src.db_manager.database import (
     DatabaseManager, read_bootstrap_db_config, write_bootstrap_db_config,
 )
 from src.db_manager.manager import get_db_manager
-from src.db_manager.migration_gate import migration_gate
+from src.db_manager.migration_gate import migration_gate, MigrationInProgress
 from src.db_manager.index.model import ConfigModel
 
 # 备份目标 MySQL 连接参数持久化到 config 表时使用的 key1/key2，
@@ -50,6 +53,43 @@ _SQLITE_KEEP_TABLES = ('config',)
 
 class MysqlCheckError(Exception):
     """MySQL 连接/权限检查失败（消息已中文化，可直接展示给用户）"""
+
+
+# ---------------------------------------------------------------- SQLite 文件备份
+
+def sqlite_backup_dir(db_path):
+    """备份目录：与数据库文件同级的 backup/"""
+    path = os.path.join(os.path.dirname(os.path.abspath(db_path)), 'backup')
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def sqlite_online_copy(src_path, dest_path):
+    """用 sqlite3 在线备份接口把 src 整库复制到 dest（WAL 中未落盘的已提交数据也会带上）"""
+    src = sqlite3.connect(src_path, timeout=60.0)
+    try:
+        dest = sqlite3.connect(dest_path, timeout=60.0)
+        try:
+            src.backup(dest)
+        finally:
+            dest.close()
+    finally:
+        src.close()
+
+
+def backup_sqlite_file(db_path, tag='backup'):
+    """把当前 SQLite 生成一份快照到 backup/ 目录，返回备份文件的绝对路径"""
+    name = f"csweaponmanager_{tag}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.db"
+    dest = os.path.join(sqlite_backup_dir(db_path), name)
+    try:
+        sqlite_online_copy(db_path, dest)
+    except Exception:
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        raise
+    return dest
 
 
 def _mysql_connect(cfg, with_database=True):
@@ -153,6 +193,9 @@ def _check_mysql_ready(cfg, create_db=False):
                if not str(cfg.get(key) or '').strip()]
     if missing:
         raise MysqlCheckError('请填写：' + '、'.join(missing))
+    # 库名会拼进反引号标识符，不允许出现能闭合/跨库的字符
+    if any(ch in str(cfg.get('database')) for ch in '`./\\\x00'):
+        raise MysqlCheckError('数据库名不能包含 ` . / \\ 等字符')
 
     try:
         # 先用「不指定数据库」的方式连接，把账号问题和库/权限问题区分开
@@ -344,45 +387,76 @@ def _copy_table(dm, src_type, src_conn, table_name, target_columns, dedup_keys=N
             pass
 
 
+# 维护模式的进入权：同一时刻只允许一个迁移 / 备份 / 恢复。
+# 必须在暂停调度器之前先抢到；抢不到的调用直接失败，既不暂停也不恢复调度器，
+# 否则重复发起的请求会在 hold() 失败后执行 resume()，把正在迁移时的调度器提前放出来。
+# （不直接先 hold 闸门：闸门一关，正在跑的后台任务会在半途被拒绝写库，等不到它们自然结束）
+_maintenance_lock = threading.Lock()
+
+
 @contextmanager
 def _maintenance_mode(note):
     """
     迁移期间的维护模式：
+    0. 先抢维护模式的进入权（已有迁移/恢复在进行时直接拒绝）
     1. 暂停后台任务调度器，并等待正在执行的任务跑完（超时则放弃迁移，不强行打断）
     2. 持有迁移闸门，此后其他线程的数据库操作一律被拒绝，API 统一返回 503
-    退出时无论成功失败都恢复调度器。
+    退出时无论成功失败都恢复调度器（只有抢到进入权的调用才会走到恢复）。
     """
+    if not _maintenance_lock.acquire(blocking=False):
+        raise MigrationInProgress('已有数据库迁移 / 备份 / 恢复任务在进行中，请等待其完成')
     try:
-        from src.units.auto_process.task_scheduler import get_scheduler
-        scheduler = get_scheduler()
-    except Exception as e:
-        Log().write_log(f"获取任务调度器失败，跳过暂停: {e}", 'ERROR')
-        scheduler = None
+        if migration_gate.is_active():
+            raise MigrationInProgress('已有数据库迁移任务在进行中，请等待其完成')
+        try:
+            from src.units.auto_process.task_scheduler import get_scheduler
+            scheduler = get_scheduler()
+        except Exception as e:
+            Log().write_log(f"获取任务调度器失败，跳过暂停: {e}", 'ERROR')
+            scheduler = None
 
-    if scheduler is not None:
-        scheduler.pause()
-        print('[迁移] 已暂停后台任务调度器', flush=True)
-    try:
         if scheduler is not None:
-            deadline = time.time() + _TASK_DRAIN_TIMEOUT
-            busy = scheduler.get_currently_executing_tasks()
-            while busy and time.time() < deadline:
-                print(f"[迁移] 等待 {len(busy)} 个后台任务结束 ...", flush=True)
-                time.sleep(1)
+            scheduler.pause()
+            print('[迁移] 已暂停后台任务调度器', flush=True)
+        try:
+            if scheduler is not None:
+                deadline = time.time() + _TASK_DRAIN_TIMEOUT
                 busy = scheduler.get_currently_executing_tasks()
-            if busy:
-                names = '、'.join(t.get('taskName', '?') for t in busy)
-                raise RuntimeError(
-                    f'以下后台任务仍在执行，已等待 {_TASK_DRAIN_TIMEOUT} 秒仍未结束：{names}。'
-                    f'为避免迁移过程中数据被写乱，本次迁移未开始，请等任务结束后重试。')
+                while busy and time.time() < deadline:
+                    print(f"[迁移] 等待 {len(busy)} 个后台任务结束 ...", flush=True)
+                    time.sleep(1)
+                    busy = scheduler.get_currently_executing_tasks()
+                if busy:
+                    names = '、'.join(t.get('taskName', '?') for t in busy)
+                    raise RuntimeError(
+                        f'以下后台任务仍在执行，已等待 {_TASK_DRAIN_TIMEOUT} 秒仍未结束：{names}。'
+                        f'为避免迁移过程中数据被写乱，本次迁移未开始，请等任务结束后重试。')
 
-        with migration_gate.hold(note):
-            print(f'[迁移] 进入维护模式：{note}', flush=True)
-            yield
+            with migration_gate.hold(note):
+                print(f'[迁移] 进入维护模式：{note}', flush=True)
+                yield
+        finally:
+            if scheduler is not None:
+                scheduler.resume()
+                print('[迁移] 已恢复后台任务调度器', flush=True)
     finally:
-        if scheduler is not None:
-            scheduler.resume()
-            print('[迁移] 已恢复后台任务调度器', flush=True)
+        _maintenance_lock.release()
+
+
+def _existing_target_tables(cfg, table_names):
+    """目标 MySQL 库中已存在、且迁移时会被删除重建的同名表"""
+    conn = _mysql_connect(cfg, with_database=False)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT TABLE_NAME FROM information_schema.TABLES "
+                       "WHERE TABLE_SCHEMA=%s AND TABLE_TYPE='BASE TABLE'", (cfg['database'],))
+        existing = {row[0] for row in cursor.fetchall()}
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return sorted(name for name in table_names if name in existing)
 
 
 def _check_copied_against_source(stats, source_counts, conflicts):
@@ -638,6 +712,16 @@ def _run_migration(source_type, target_type, target_mysql_cfg):
                 message += ('\n注意：目标库行数校验不一致，已跳过清空本地 SQLite（本地数据完整保留）：'
                             + '、'.join(mismatched))
             else:
+                # 清空是不可逆的：先用 backup() 生成一份完整快照，备份失败就不清空
+                try:
+                    purge_backup = backup_sqlite_file(dm.db_path, 'before_purge')
+                    Log().write_log(f"清空本地 SQLite 前已备份到: {purge_backup}", 'INFO')
+                    message += f'\n清空前已备份本地 SQLite 到 backup/{os.path.basename(purge_backup)}'
+                except Exception as e:
+                    purge_backup = None
+                    Log().write_log(f"清空本地 SQLite 前备份失败，跳过清空: {e}", 'ERROR')
+                    message += '\n注意：清空本地 SQLite 前的备份失败，已跳过清空（本地数据完整保留）'
+            if not mismatched and purge_backup:
                 # 清理失败不影响已完成的迁移，单独兜底
                 try:
                     cleared, size_before, size_after = _purge_local_sqlite(dm.db_path)
@@ -648,7 +732,7 @@ def _run_migration(source_type, target_type, target_mysql_cfg):
                                 f'文件 {_format_size(size_before)} → {_format_size(size_after)}')
                 except Exception as e:
                     Log().write_log(f"清空本地 SQLite 失败: {e}", 'ERROR')
-                    message += f'\n注意：迁移已成功，但清空本地 SQLite 失败：{e}'
+                    message += '\n注意：迁移已成功，但清空本地 SQLite 失败，详情请查看后端日志'
 
         return True, message, stats
 
@@ -678,8 +762,17 @@ def _mysql_cfg_from_request(data):
     }
     if not cfg['password']:
         saved = read_bootstrap_db_config()
-        cfg['password'] = saved.get('mysql_password', '')
+        # 只有连的就是已保存的那台库（host/port/user 都一致）才用已保存的密码，
+        # 否则把 host 换成别人的服务器、密码留空，就能让程序带着已保存的密码去登录对方
+        if _same_mysql_target(cfg, saved.get('mysql_host'), saved.get('mysql_port'), saved.get('mysql_user')):
+            cfg['password'] = saved.get('mysql_password', '')
     return cfg
+
+
+def _same_mysql_target(cfg, host, port, user):
+    return (cfg['host'].lower() == (host or '').strip().lower()
+            and str(cfg['port'] or 3306).strip() == str(port or 3306).strip()
+            and cfg['user'] == (user or '').strip())
 
 
 def _read_backup_mysql_config():
@@ -710,7 +803,8 @@ def _backup_target_cfg_from_request(data):
     }
     if not cfg['password']:
         saved = _read_backup_mysql_config()
-        cfg['password'] = saved.get('password', '')
+        if _same_mysql_target(cfg, saved.get('host'), saved.get('port'), saved.get('user')):
+            cfg['password'] = saved.get('password', '')
     return cfg
 
 
@@ -876,7 +970,7 @@ class DatabaseMigration:
             })
         except Exception as e:
             Log().write_log(f"获取数据库配置失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '获取数据库配置失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def save_db_config():
@@ -932,7 +1026,7 @@ class DatabaseMigration:
             return jsonify({'success': True, 'active': active, 'message': f'已切换到 {active}'})
         except Exception as e:
             Log().write_log(f"保存数据库配置失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '保存数据库配置失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def test_mysql_connection():
@@ -964,13 +1058,17 @@ class DatabaseMigration:
             })
         except Exception as e:
             Log().write_log(f"测试 MySQL 连接失败: {e}", 'ERROR')
-            return jsonify({'success': False, 'error': str(e)}), 400
+            return jsonify({'success': False, 'error': '测试 MySQL 连接失败，详情请查看后端日志'}), 400
 
     @staticmethod
     def migrate_to_mysql():
-        """迁移到 MySQL（SQLite -> MySQL）。body: {host, port, user, password, database}"""
+        """
+        迁移到 MySQL（SQLite -> MySQL）。body: {host, port, user, password, database, confirmOverwrite}
+        目标库已有同名表时会先删表重建，必须带 confirmOverwrite: true 才执行，否则返回 409 并列出表名。
+        """
         try:
-            cfg = _mysql_cfg_from_request(request.json or {})
+            data = request.json or {}
+            cfg = _mysql_cfg_from_request(data)
 
             if DatabaseManager().db_type == 'mysql':
                 return jsonify({'error': '当前已经是 MySQL，无需迁移'}), 400
@@ -981,12 +1079,23 @@ class DatabaseMigration:
             except MysqlCheckError as e:
                 return jsonify({'success': False, 'message': f'迁移未开始: {e}'}), 400
 
+            # 迁移会 DROP 目标库里的同名表：未明确确认覆盖时拒绝，并把会被删除的表列出来
+            existing = _existing_target_tables(cfg, [m.get_table_name() for m in get_db_manager().models])
+            if existing and data.get('confirmOverwrite') is not True:
+                return jsonify({
+                    'success': False,
+                    'needConfirm': True,
+                    'existingTables': existing,
+                    'message': (f"目标库 {cfg['database']} 中已存在 {len(existing)} 张同名表，"
+                                f"迁移会先删除这些表再重建（其中原有数据将丢失）：" + '、'.join(existing)),
+                }), 409
+
             success, message, stats = _do_migration('sqlite', 'mysql', cfg)
             code = 200 if success else 500
             return jsonify({'success': success, 'message': message, 'stats': stats}), code
         except Exception as e:
             Log().write_log(f"迁移到 MySQL 失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '迁移到 MySQL 失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def migrate_to_sqlite():
@@ -1000,7 +1109,7 @@ class DatabaseMigration:
             return jsonify({'success': success, 'message': message, 'stats': stats}), code
         except Exception as e:
             Log().write_log(f"迁移到 SQLite 失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '迁移到 SQLite 失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def backup_to_mysql():
@@ -1034,7 +1143,7 @@ class DatabaseMigration:
             return jsonify({'success': success, 'message': message, 'stats': stats}), code
         except Exception as e:
             Log().write_log(f"增量备份到 MySQL 失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '增量备份到 MySQL 失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def get_backup_config():
@@ -1051,4 +1160,4 @@ class DatabaseMigration:
             })
         except Exception as e:
             Log().write_log(f"获取备份目标配置失败: {e}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '获取备份目标配置失败，详情请查看后端日志'}), 500

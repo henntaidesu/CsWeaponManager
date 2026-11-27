@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import { CaretRight, CaretBottom, Refresh, Check, Loading } from '@element-plus/icons-vue'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
 import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
+import { escapeHtml, safeImgUrl } from '@/utils/escapeHtml.js'
 
 export function useItemSearch() {
   const route = useRoute()
@@ -1285,7 +1286,8 @@ export function useItemSearch() {
         apiUrls.youpinSendOffer(),
         {
           orderNo: orderNo,
-          steamId: selectedSteamId.value
+          steamId: selectedSteamId.value,
+          confirmed: true  // 仅在用户于「供应成功」弹框点击发送报价后调用
         }
       )
 
@@ -1379,7 +1381,8 @@ export function useItemSearch() {
           purchaseNo: currentPurchaseOrder.value.purchaseNo,
           commodityList: commodityList,
           unitPrice: currentPurchaseOrder.value.purchasePrice,
-          steamId: selectedSteamId.value
+          steamId: selectedSteamId.value,
+          confirmed: true  // 用户已在「确认供应」弹框确认
         }
       )
 
@@ -1856,7 +1859,7 @@ export function useItemSearch() {
     let stickersHtml = `
       <div style="padding: 20px;">
         <div style="text-align: center; margin-bottom: 20px;">
-          <h4 style="margin: 0 0 10px 0; color: #303133; font-size: 16px;">${commodity.commodityName}</h4>
+          <h4 style="margin: 0 0 10px 0; color: #303133; font-size: 16px;">${escapeHtml(commodity.commodityName)}</h4>
           <p style="margin: 0; color: #909399; font-size: 14px;">印花数量：${stickers.length} 个${stickers.length > 5 ? '（显示前5个）' : ''}</p>
         </div>
         
@@ -1868,22 +1871,22 @@ export function useItemSearch() {
         <div style="text-align: center; min-width: 110px; flex-shrink: 0;">
           <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 12px; padding: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
             <div style="background: white; border-radius: 8px; padding: 8px; margin-bottom: 8px;">
-              <img src="${sticker.ImgUrl}" style="width: 70px; height: 52px; object-fit: contain; display: block; margin: 0 auto;" />
+              <img src="${safeImgUrl(sticker.ImgUrl)}" style="width: 70px; height: 52px; object-fit: contain; display: block; margin: 0 auto;" />
             </div>
             <div style="color: white; font-size: 11px; margin-bottom: 4px;">
-              <strong>位置 ${sticker.RawIndex !== null ? sticker.RawIndex + 1 : '-'}</strong>
+              <strong>位置 ${sticker.RawIndex !== null ? escapeHtml(sticker.RawIndex + 1) : '-'}</strong>
             </div>
             <div style="background: rgba(255,255,255,0.2); border-radius: 4px; padding: 3px 6px; font-size: 11px; color: white;">
-              磨损: ${sticker.Abrade || '-'}
+              磨损: ${escapeHtml(sticker.Abrade || '-')}
             </div>
             ${sticker.priceV1 ? `
               <div style="margin-top: 6px; background: rgba(255,255,255,0.9); border-radius: 4px; padding: 3px 6px; font-size: 12px; color: #f56c6c; font-weight: 600;">
-                ${sticker.priceV1}
+                ${escapeHtml(sticker.priceV1)}
               </div>
             ` : ''}
           </div>
-          <div style="margin-top: 6px; font-size: 11px; color: #606266; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${sticker.Name || '-'}">
-            ${sticker.Name || '-'}
+          <div style="margin-top: 6px; font-size: 11px; color: #606266; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(sticker.Name || '-')}">
+            ${escapeHtml(sticker.Name || '-')}
           </div>
         </div>
       `
@@ -1940,75 +1943,6 @@ export function useItemSearch() {
     return ''
   })
 
-  // 旧的对话框函数（已废弃，保留以防需要）
-  const showYYYPCommoditiesDialog_OLD = (row, commodities, total) => {
-    // 构建商品列表HTML
-    let commoditiesHtml = `
-      <div style="max-height: 500px; overflow-y: auto;">
-        <p style="margin-bottom: 15px; color: #606266;">
-          <strong>武器名称：</strong>${row.market_listing_item_name}<br/>
-          <strong>悠悠有品ID：</strong>${row.yyyp_id}<br/>
-          <strong>商品总数：</strong>${total} 条
-        </p>
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <thead>
-            <tr style="background-color: #f5f7fa; border-bottom: 2px solid #dcdfe6;">
-              <th style="padding: 10px; text-align: left; border: 1px solid #dcdfe6;">商品名称</th>
-              <th style="padding: 10px; text-align: center; border: 1px solid #dcdfe6; width: 100px;">价格</th>
-              <th style="padding: 10px; text-align: center; border: 1px solid #dcdfe6; width: 80px;">磨损</th>
-              <th style="padding: 10px; text-align: center; border: 1px solid #dcdfe6; width: 100px;">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-    `
-    
-    if (commodities.length === 0) {
-      commoditiesHtml += `
-        <tr>
-          <td colspan="4" style="padding: 20px; text-align: center; color: #909399;">暂无商品数据</td>
-        </tr>
-      `
-    } else {
-      commodities.forEach((item, index) => {
-        const price = item.price ? (item.price / 100).toFixed(2) : '-'
-        const abrade = item.abrade ? item.abrade.toFixed(4) : '-'
-        const commodityUrl = `https://www.youpin898.com/goodInfo?id=${item.id}`
-        
-        commoditiesHtml += `
-          <tr style="border-bottom: 1px solid #ebeef5; ${index % 2 === 0 ? 'background-color: #fafafa;' : ''}">
-            <td style="padding: 10px; border: 1px solid #ebeef5;">
-              <div style="display: flex; align-items: center;">
-                ${item.iconUrl ? `<img src="${item.iconUrl}" style="width: 40px; height: 30px; margin-right: 10px; object-fit: contain;" />` : ''}
-                <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.commodityName || '-'}</span>
-              </div>
-            </td>
-            <td style="padding: 10px; text-align: center; border: 1px solid #ebeef5;">
-              <span style="color: #f56c6c; font-weight: bold;">¥${price}</span>
-            </td>
-            <td style="padding: 10px; text-align: center; border: 1px solid #ebeef5;">${abrade}</td>
-            <td style="padding: 10px; text-align: center; border: 1px solid #ebeef5;">
-              <a href="${commodityUrl}" target="_blank" style="color: #409eff; text-decoration: none;">查看详情</a>
-            </td>
-          </tr>
-        `
-      })
-    }
-    
-    commoditiesHtml += `
-          </tbody>
-        </table>
-      </div>
-    `
-    
-    ElMessageBox({
-      title: '悠悠有品商品列表',
-      message: commoditiesHtml,
-      dangerouslyUseHTMLString: true,
-      confirmButtonText: '关闭',
-      customClass: 'yyyp-commodities-dialog',
-      width: '900px'
-    })
-  }
   
   // 切换popover显示
   const togglePopover = (row) => {

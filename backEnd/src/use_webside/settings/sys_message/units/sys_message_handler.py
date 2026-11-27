@@ -1,6 +1,5 @@
 ﻿from flask import jsonify, request
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
 from datetime import datetime
 import logging
 
@@ -151,10 +150,9 @@ class SysMessageHandler:
 
             db = DatabaseManager()
             read_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            ids_str = ', '.join([str(id) for id in notification_ids])
-
-            sql = f"UPDATE sys_message SET is_read = 1, read_time = '{read_time}' WHERE notification_id IN ({ids_str})"
-            affected_rows = db.execute_update(sql, ())
+            placeholders = ', '.join(['?'] * len(notification_ids))
+            sql = f"UPDATE sys_message SET is_read = 1, read_time = ? WHERE notification_id IN ({placeholders})"
+            affected_rows = db.execute_update(sql, (read_time, *notification_ids))
 
             if affected_rows >= 0:
                 return jsonify({'success': True, 'message': f'成功标记 {affected_rows} 条通知为已读'}), 200
@@ -170,8 +168,7 @@ class SysMessageHandler:
         try:
             db = DatabaseManager()
             read_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            sql = f"UPDATE sys_message SET is_read = 1, read_time = '{read_time}' WHERE is_read = 0"
-            affected_rows = db.execute_update(sql, ())
+            affected_rows = db.execute_update("UPDATE sys_message SET is_read = 1, read_time = ? WHERE is_read = 0", (read_time,))
 
             if affected_rows >= 0:
                 return jsonify({'success': True, 'message': f'成功标记 {affected_rows} 条通知为已读'}), 200
@@ -192,9 +189,9 @@ class SysMessageHandler:
                 return jsonify({'success': False, 'message': '通知ID不能为空'}), 400
 
             db = DatabaseManager()
-            ids_str = ', '.join([str(id) for id in notification_ids])
-            sql = f"DELETE FROM sys_message WHERE notification_id IN ({ids_str})"
-            affected_rows = db.execute_update(sql, ())
+            placeholders = ', '.join(['?'] * len(notification_ids))
+            sql = f"DELETE FROM sys_message WHERE notification_id IN ({placeholders})"
+            affected_rows = db.execute_update(sql, tuple(notification_ids))
 
             if affected_rows >= 0:
                 return jsonify({'success': True, 'message': f'成功删除 {affected_rows} 条通知'}), 200
@@ -210,28 +207,30 @@ class SysMessageHandler:
         try:
             data = request.get_json()
             keyword = data.get('keyword', '').strip()
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             if not keyword:
                 return jsonify({'success': False, 'message': '关键词不能为空', 'data': []}), 400
 
             offset = (page - 1) * page_size
             db = DatabaseManager()
+            like = f"%{keyword}%"
+            kw_params = (like, like, like)
 
-            result_count = db.execute_query(f"""
+            result_count = db.execute_query("""
                 SELECT COUNT(*) FROM sys_message
-                WHERE title LIKE '%{keyword}%' OR content LIKE '%{keyword}%' OR related_id LIKE '%{keyword}%'
-            """, ())
+                WHERE title LIKE ? OR content LIKE ? OR related_id LIKE ?
+            """, kw_params)
             total_count = result_count[0][0] if result_count else 0
 
             result = db.execute_query(f"""
                 SELECT notification_id, title, content, type, level, is_read, source,
                        related_id, action_url, create_time, read_time, expire_time, extra_data
                 FROM sys_message
-                WHERE title LIKE '%{keyword}%' OR content LIKE '%{keyword}%' OR related_id LIKE '%{keyword}%'
+                WHERE title LIKE ? OR content LIKE ? OR related_id LIKE ?
                 ORDER BY create_time DESC LIMIT {page_size} OFFSET {offset}
-            """, ())
+            """, kw_params)
 
             notifications = []
             if result:
@@ -256,8 +255,8 @@ class SysMessageHandler:
             data = request.get_json()
             start_date = data.get('start_date')
             end_date = data.get('end_date')
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             if not start_date or not end_date:
                 return jsonify({'success': False, 'message': '开始日期和结束日期不能为空', 'data': []}), 400
@@ -265,19 +264,19 @@ class SysMessageHandler:
             offset = (page - 1) * page_size
             db = DatabaseManager()
 
-            result_count = db.execute_query(f"""
+            result_count = db.execute_query("""
                 SELECT COUNT(*) FROM sys_message
-                WHERE DATE(create_time) BETWEEN '{start_date}' AND '{end_date}'
-            """, ())
+                WHERE DATE(create_time) BETWEEN ? AND ?
+            """, (start_date, end_date))
             total_count = result_count[0][0] if result_count else 0
 
             result = db.execute_query(f"""
                 SELECT notification_id, title, content, type, level, is_read, source,
                        related_id, action_url, create_time, read_time, expire_time, extra_data
                 FROM sys_message
-                WHERE DATE(create_time) BETWEEN '{start_date}' AND '{end_date}'
+                WHERE DATE(create_time) BETWEEN ? AND ?
                 ORDER BY create_time DESC LIMIT {page_size} OFFSET {offset}
-            """, ())
+            """, (start_date, end_date))
 
             notifications = []
             if result:
@@ -304,28 +303,28 @@ class SysMessageHandler:
             levels = data.get('levels', [])
             sources = data.get('sources', [])
             is_read = data.get('is_read')
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             offset = (page - 1) * page_size
             db = DatabaseManager()
 
             where_conditions = []
-            if notification_types:
-                types_str = "', '".join(notification_types)
-                where_conditions.append(f"type IN ('{types_str}')")
-            if levels:
-                levels_str = "', '".join(levels)
-                where_conditions.append(f"level IN ('{levels_str}')")
-            if sources:
-                sources_str = "', '".join(sources)
-                where_conditions.append(f"source IN ('{sources_str}')")
+            params = []
+            for column, values in (('type', notification_types), ('level', levels), ('source', sources)):
+                if values:
+                    if isinstance(values, str):
+                        values = [values]
+                    where_conditions.append(f"{column} IN ({', '.join(['?'] * len(values))})")
+                    params.extend(values)
             if is_read is not None:
-                where_conditions.append(f"is_read = {is_read}")
+                where_conditions.append("is_read = ?")
+                params.append(int(is_read))
+            params = tuple(params)
 
             where_clause = " AND ".join(where_conditions) if where_conditions else "1=1"
 
-            result_count = db.execute_query(f"SELECT COUNT(*) FROM sys_message WHERE {where_clause}", ())
+            result_count = db.execute_query(f"SELECT COUNT(*) FROM sys_message WHERE {where_clause}", params)
             total_count = result_count[0][0] if result_count else 0
 
             result = db.execute_query(f"""
@@ -333,7 +332,7 @@ class SysMessageHandler:
                        related_id, action_url, create_time, read_time, expire_time, extra_data
                 FROM sys_message WHERE {where_clause}
                 ORDER BY create_time DESC LIMIT {page_size} OFFSET {offset}
-            """, ())
+            """, params)
 
             notifications = []
             if result:
@@ -377,18 +376,14 @@ class SysMessageHandler:
             expire_time = data.get('expire_time', '')
             extra_data = data.get('extra_data', '')
 
-            sql = f"""
+            db.execute_update("""
             INSERT INTO sys_message (
                 notification_id, title, content, type, level, is_read, source,
                 related_id, action_url, create_time, expire_time, extra_data
-            ) VALUES (
-                {notification_id}, '{title}', '{content}', '{notification_type}', '{level}',
-                0, '{source}', '{related_id}', '{action_url}', '{create_time}',
-                '{expire_time}', '{extra_data}'
-            )
-            """
-
-            ok = Date_base().insert(sql)
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+            """, (notification_id, title, content, notification_type, level,
+                  source, related_id, action_url, create_time, expire_time, extra_data))
+            ok = True
 
             if ok is True:
                 return jsonify({'success': True, 'message': '通知创建成功', 'data': {'notification_id': notification_id}}), 200

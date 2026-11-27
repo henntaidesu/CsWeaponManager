@@ -12,31 +12,67 @@
 from flask import request, jsonify, send_file
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
+from src.units import access_guard
+from .db_migration import _maintenance_mode, backup_sqlite_file, sqlite_backup_dir, sqlite_online_copy
 import sqlite3
 import os
-import sys
 import csv
 import json
 import io
 from datetime import datetime
-
-
-def _get_db_path():
-    """获取基础 SQLite 文件路径（文件级操作使用）"""
-    if getattr(sys, 'frozen', False):
-        base_path = os.path.dirname(sys.executable)
-    else:
-        base_path = os.path.dirname(os.path.abspath(__file__))
-        for _ in range(5):
-            base_path = os.path.dirname(base_path)
-    return os.path.join(base_path, 'csweaponmanager.db')
-
-
-DB_PATH = _get_db_path()
+from pathlib import Path
 
 
 def _dm():
     return DatabaseManager()
+
+
+def _db_path():
+    """基础 SQLite 文件路径：与 DatabaseManager 实际使用的一致（尊重 conf.ini 的 sqlite_file）"""
+    return _dm().db_path
+
+
+_SQLITE_HEADER = b'SQLite format 3\x00'
+
+
+def _require_table(table_name):
+    """表名必须是库里真实存在的表（表名会拼进反引号标识符）"""
+    if not table_name or table_name not in _dm().get_all_tables():
+        raise LookupError(f'表 {table_name} 不存在')
+
+
+def _table_columns(table_name):
+    return {c['name'] for c in _dm().get_table_columns(table_name)}
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _check_sqlite_file(path):
+    """校验上传的文件确实是完好的 SQLite 库；返回问题描述，None 表示通过"""
+    with open(path, 'rb') as f:
+        if f.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER:
+            return '上传的文件不是 SQLite 数据库'
+    try:
+        # 只读打开：Path.as_uri() 生成 file:///C:/... 并转义特殊字符
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+        try:
+            result = conn.execute('PRAGMA integrity_check').fetchall()
+            if [r[0] for r in result] != ['ok']:
+                return '上传的数据库未通过完整性检查（PRAGMA integrity_check），已拒绝恢复'
+            has_config = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='config'").fetchone()
+            if not has_config:
+                return '上传的数据库缺少 config 表，不是本程序的数据库'
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return '上传的文件无法作为 SQLite 数据库打开'
+    return None
 
 
 def _raw_dict_connection():
@@ -56,9 +92,17 @@ def _raw_dict_connection():
             autocommit=False, connect_timeout=10,
             sql_mode='NO_ENGINE_SUBSTITUTION', cursorclass=DictCursor)
         return conn, True
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(_db_path())
     conn.row_factory = sqlite3.Row
+    conn.set_authorizer(_deny_attach)
     return conn, False
+
+
+def _deny_attach(action, *_):
+    """SQL 执行接口不允许 ATTACH / DETACH：ATTACH 一个任意路径的新库再建表，等于往该路径写文件"""
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
 
 
 def _decode(value):
@@ -72,6 +116,7 @@ def _decode(value):
 
 def _table_rows_as_dicts(table_name):
     """读取整表数据，返回 (columns, rows[dict])"""
+    _require_table(table_name)
     dm = _dm()
     cols = [c['name'] for c in dm.get_table_columns(table_name)]
     raw = dm.execute_query(f"SELECT * FROM `{table_name}`")
@@ -86,14 +131,16 @@ def _table_rows_as_dicts(table_name):
 
 def _primary_keys(table_name):
     """获取表主键列名列表"""
+    _require_table(table_name)
     return [c['name'] for c in _dm().get_table_columns(table_name) if c.get('pk')]
 
 
 def _get_db_size():
     """获取基础 SQLite 文件大小"""
     try:
-        if os.path.exists(DB_PATH):
-            size_bytes = os.path.getsize(DB_PATH)
+        db_path = _db_path()
+        if os.path.exists(db_path):
+            size_bytes = os.path.getsize(db_path)
             if size_bytes < 1024:
                 return f"{size_bytes} B"
             elif size_bytes < 1024 * 1024:
@@ -263,6 +310,7 @@ class DatabaseManagerData:
     def get_table_structure(table_name):
         """获取表结构"""
         try:
+            _require_table(table_name)
             dm = _dm()
             structure = []
             for col in dm.get_table_columns(table_name):
@@ -310,9 +358,14 @@ class DatabaseManagerData:
             if not data:
                 return jsonify({'error': '数据不能为空'}), 400
 
+            _require_table(table_name)
+            valid_columns = _table_columns(table_name)
             filtered_data = {k: v for k, v in data.items() if v is not None and v != ''}
             if not filtered_data:
                 return jsonify({'error': '没有有效的数据'}), 400
+            unknown = [k for k in filtered_data if k not in valid_columns]
+            if unknown:
+                return jsonify({'error': '存在未知字段：' + '、'.join(map(str, unknown))}), 400
 
             columns = ', '.join([f'`{k}`' for k in filtered_data.keys()])
             placeholders = ', '.join(['?' for _ in filtered_data.keys()])
@@ -352,6 +405,10 @@ class DatabaseManagerData:
             update_fields = [k for k in data.keys() if k not in primary_keys]
             if not update_fields:
                 return jsonify({'error': '没有要更新的字段'}), 400
+            valid_columns = _table_columns(table_name)
+            unknown = [k for k in update_fields if k not in valid_columns]
+            if unknown:
+                return jsonify({'error': '存在未知字段：' + '、'.join(map(str, unknown))}), 400
 
             set_clause = ', '.join([f"`{k}` = ?" for k in update_fields])
             set_values = [data[k] for k in update_fields]
@@ -495,6 +552,9 @@ class DatabaseManagerData:
     def execute_sql_file():
         """上传并执行 SQL 文件"""
         try:
+            # multipart 表单可被其他网页的自动提交表单触发，要求前端确认后带上 confirmed=true
+            if (request.form.get('confirmed') or '').lower() != 'true':
+                return jsonify({'error': '执行 SQL 文件需要先确认（缺少 confirmed=true）'}), 400
             if 'file' not in request.files:
                 return jsonify({'error': '没有上传文件'}), 400
 
@@ -581,8 +641,9 @@ class DatabaseManagerData:
                 last_update = '-'
             else:
                 db_size = _get_db_size()
-                last_update = (datetime.fromtimestamp(os.path.getmtime(DB_PATH)).strftime('%Y-%m-%d %H:%M:%S')
-                               if os.path.exists(DB_PATH) else '-')
+                db_path = _db_path()
+                last_update = (datetime.fromtimestamp(os.path.getmtime(db_path)).strftime('%Y-%m-%d %H:%M:%S')
+                               if os.path.exists(db_path) else '-')
 
             Log().write_log("获取数据库统计信息成功", 'INFO')
             return jsonify({
@@ -632,13 +693,14 @@ class DatabaseManagerData:
                 file_size = 0
                 create_time = 'N/A'
                 modify_time = 'N/A'
-                if os.path.exists(DB_PATH):
-                    file_size = os.path.getsize(DB_PATH)
-                    create_time = datetime.fromtimestamp(os.path.getctime(DB_PATH)).strftime('%Y-%m-%d %H:%M:%S')
-                    modify_time = datetime.fromtimestamp(os.path.getmtime(DB_PATH)).strftime('%Y-%m-%d %H:%M:%S')
+                db_path = _db_path()
+                if os.path.exists(db_path):
+                    file_size = os.path.getsize(db_path)
+                    create_time = datetime.fromtimestamp(os.path.getctime(db_path)).strftime('%Y-%m-%d %H:%M:%S')
+                    modify_time = datetime.fromtimestamp(os.path.getmtime(db_path)).strftime('%Y-%m-%d %H:%M:%S')
                 info = {
-                    'name': os.path.basename(DB_PATH),
-                    'path': DB_PATH,
+                    'name': os.path.basename(db_path),
+                    'path': db_path,
                     'size': file_size,
                     'totalRows': total_rows,
                     'createTime': create_time,
@@ -654,42 +716,59 @@ class DatabaseManagerData:
 
     @staticmethod
     def backup_database():
-        """备份基础 SQLite 数据库到服务器目录"""
+        """备份基础 SQLite 数据库到 backup/ 目录（sqlite3 在线备份，运行中也能得到一致的快照）"""
         try:
-            if not os.path.exists(DB_PATH):
+            db_path = _db_path()
+            if not os.path.exists(db_path):
                 return jsonify({'error': '数据库文件不存在'}), 404
 
-            import shutil
-            backup_filename = f'csweaponmanager_backup_{datetime.now().strftime("%Y%m%d_%H%M%S")}.db'
-            backup_path = os.path.join(os.path.dirname(DB_PATH), backup_filename)
-            shutil.copy2(DB_PATH, backup_path)
+            backup_path = backup_sqlite_file(db_path, 'backup')
+            backup_filename = os.path.basename(backup_path)
 
             Log().write_log(f"数据库备份成功: {backup_path}", 'INFO')
-            return jsonify({'message': f'数据库已备份到: {backup_filename}', 'path': backup_path})
+            return jsonify({'message': f'数据库已备份到: backup/{backup_filename}',
+                            'path': f'backup/{backup_filename}'})
         except Exception as e:
             Log().write_log(f"备份数据库失败: {str(e)}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '备份数据库失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def download_database():
-        """下载基础 SQLite 数据库文件"""
+        """下载基础 SQLite 数据库：先用在线备份生成快照，再发送快照（发送完即删除）"""
         try:
-            if not os.path.exists(DB_PATH):
+            db_path = _db_path()
+            if not os.path.exists(db_path):
                 return jsonify({'error': '数据库文件不存在'}), 404
+            snapshot = os.path.join(sqlite_backup_dir(db_path),
+                                    f'.download_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.db')
+            try:
+                sqlite_online_copy(db_path, snapshot)
+            except Exception:
+                _remove_quietly(snapshot)
+                raise
             Log().write_log("开始下载数据库", 'INFO')
-            return send_file(
-                DB_PATH,
+            response = send_file(
+                snapshot,
                 as_attachment=True,
                 download_name=f'csweaponmanager_{datetime.now().strftime("%Y%m%d_%H%M%S")}.db',
                 mimetype='application/x-sqlite3'
             )
+            # 响应关闭（文件句柄已释放）后删除临时快照
+            response.call_on_close(lambda: _remove_quietly(snapshot))
+            return response
         except Exception as e:
             Log().write_log(f"下载数据库失败: {str(e)}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '下载数据库失败，详情请查看后端日志'}), 500
 
     @staticmethod
     def restore_database():
-        """恢复基础 SQLite 数据库"""
+        """
+        恢复基础 SQLite 数据库：
+        1. 上传文件先落到 backup/ 下的临时文件，校验文件头与 PRAGMA integrity_check
+        2. 进入维护模式（暂停调度器并持有迁移闸门，其他数据库操作一律 503）
+        3. 恢复前自动备份当前库，再用 sqlite3 在线备份接口把上传库整库复制进现有库
+        """
+        upload_tmp = None
         try:
             if 'file' not in request.files:
                 return jsonify({'error': '没有上传文件'}), 400
@@ -703,18 +782,44 @@ class DatabaseManagerData:
             if file_ext not in allowed_extensions:
                 return jsonify({'error': '不支持的文件格式'}), 400
 
-            backup_path = DB_PATH + f'.backup_{datetime.now().strftime("%Y%m%d_%H%M%S")}'
-            if os.path.exists(DB_PATH):
-                import shutil
-                shutil.copy2(DB_PATH, backup_path)
-                Log().write_log(f"当前数据库已备份到: {backup_path}", 'INFO')
+            db_path = _db_path()
+            upload_tmp = os.path.join(sqlite_backup_dir(db_path),
+                                      f'.restore_upload_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.db')
+            file.save(upload_tmp)
 
-            file.save(DB_PATH)
+            problem = _check_sqlite_file(upload_tmp)
+            if problem:
+                Log().write_log(f"恢复数据库被拒绝: {problem}", 'WARNING')
+                return jsonify({'error': problem}), 400
+
+            with _maintenance_mode('恢复数据库'):
+                backup_path = None
+                if os.path.exists(db_path):
+                    backup_path = backup_sqlite_file(db_path, 'before_restore')
+                    Log().write_log(f"当前数据库已备份到: {backup_path}", 'INFO')
+                sqlite_online_copy(upload_tmp, db_path)
+                # 恢复后的库里引导配置 / 登录设置都可能不同，按新库重新加载
+                try:
+                    _dm().reconfigure()
+                except Exception as e:
+                    Log().write_log(f"恢复数据库后重新加载配置失败: {e}", 'ERROR')
+            access_guard.invalidate_settings_cache()
+
             Log().write_log("数据库恢复成功", 'INFO')
-            return jsonify({'message': '数据库恢复成功'})
+            message = '数据库恢复成功'
+            if backup_path:
+                message += f'，恢复前的数据库已备份到 backup/{os.path.basename(backup_path)}'
+            return jsonify({'message': message})
+        except RuntimeError as e:
+            # 已有迁移/恢复在进行、或后台任务未结束：提示本身可以直接给用户看
+            Log().write_log(f"恢复数据库未执行: {str(e)}", 'WARNING')
+            return jsonify({'error': str(e)}), 409
         except Exception as e:
             Log().write_log(f"恢复数据库失败: {str(e)}", 'ERROR')
-            return jsonify({'error': str(e)}), 500
+            return jsonify({'error': '恢复数据库失败，详情请查看后端日志'}), 500
+        finally:
+            if upload_tmp:
+                _remove_quietly(upload_tmp)
 
     @staticmethod
     def optimize_database():
@@ -730,7 +835,7 @@ class DatabaseManagerData:
                     except Exception as e:
                         operations.append(f'✗ 优化表失败 {name}: {str(e)}')
             else:
-                conn = sqlite3.connect(DB_PATH)
+                conn = sqlite3.connect(_db_path())
                 cursor = conn.cursor()
                 cursor.execute('ANALYZE')
                 operations.append('✓ 已收集数据库统计信息')
@@ -762,7 +867,7 @@ class DatabaseManagerData:
             if dm.db_type == 'mysql':
                 Log().write_log("MySQL 无需手动 VACUUM", 'INFO')
                 return jsonify({'message': 'MySQL 由引擎自动管理空间，无需手动清理'})
-            conn = sqlite3.connect(DB_PATH)
+            conn = sqlite3.connect(_db_path())
             conn.execute('VACUUM')
             conn.commit()
             conn.close()

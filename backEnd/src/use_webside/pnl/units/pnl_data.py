@@ -5,7 +5,7 @@
 from flask import jsonify, request
 from src.db_manager.database import DatabaseManager
 
-from .pnl_engine import COMPLETED_STATUS
+from .pnl_engine import COMPLETED_STATUS, money
 
 
 class PnlData:
@@ -51,7 +51,7 @@ class PnlData:
             result = [
                 {
                     'date': r[0],
-                    'profit': round(float(r[1] or 0), 2),
+                    'profit': money(r[1]),
                     'pair_count': int(r[2] or 0),
                     'paired_quantity': int(r[3] or 0),
                     'excluded_count': int(r[4] or 0),
@@ -116,7 +116,7 @@ class PnlData:
             # 未匹配数:已完成且没有任何配对的 sell 记录(按出售时间 order_time 落在区间内)
             um_clauses = [
                 "s.status = ?",
-                "NOT EXISTS (SELECT 1 FROM pnl_pairing p WHERE p.sell_id = s.ID AND (p.sell_id_sub = s.ID_sub OR (p.sell_id_sub IS NULL AND s.ID_sub IS NULL)))",
+                "NOT EXISTS (SELECT 1 FROM pnl_pairing p WHERE p.sell_id = s.ID AND (p.sell_id_sub = s.ID_sub OR (p.sell_id_sub IS NULL AND s.ID_sub IS NULL)) AND (p.sell_from IS NULL OR p.sell_from = s.[from]))",
             ]
             um_params = [COMPLETED_STATUS]
             if data_user:
@@ -132,11 +132,11 @@ class PnlData:
             return jsonify({
                 'success': True,
                 'data': {
-                    'total_profit': round(float(r[0] or 0), 2),
+                    'total_profit': money(r[0]),
                     'paired_quantity': int(r[1] or 0),
                     'pair_count': int(r[2] or 0),
-                    'win_profit': round(float(r[3] or 0), 2),
-                    'loss_profit': round(float(r[4] or 0), 2),
+                    'win_profit': money(r[3]),
+                    'loss_profit': money(r[4]),
                     'excluded_count': excluded_count,
                     'unmatched_count': unmatched_count,
                 }
@@ -167,7 +167,7 @@ class PnlData:
                    p.buy_price, p.sell_price, p.profit,
                    p.pair_type, p.is_excluded, p.exclude_reason,
                    p.sell_order_time, p.buy_order_time,
-                   s.[from] AS sell_from,
+                   COALESCE(p.sell_from, s.[from]) AS sell_from,
                    COALESCE(s.item_name, b.item_name) AS item_name,
                    COALESCE(s.weapon_name, b.weapon_name) AS weapon_name,
                    COALESCE(s.weapon_float, b.weapon_float) AS weapon_float,
@@ -179,6 +179,7 @@ class PnlData:
             LEFT JOIN sell s
               ON s.ID = p.sell_id
              AND (s.ID_sub = p.sell_id_sub OR (s.ID_sub IS NULL AND p.sell_id_sub IS NULL))
+             AND (p.sell_from IS NULL OR s.[from] = p.sell_from)
             LEFT JOIN buy b
               ON b.ID = p.buy_id
              AND b.[from] = p.buy_from
@@ -201,9 +202,9 @@ class PnlData:
                     'sell_id': r[4], 'sell_id_sub': r[5],
                     'data_user': r[6], 'steam_hash_name': r[7],
                     'quantity': int(r[8] or 0),
-                    'buy_price': float(r[9] or 0),
-                    'sell_price': float(r[10] or 0),
-                    'profit': round(float(r[11] or 0), 2),
+                    'buy_price': money(r[9]),
+                    'sell_price': money(r[10]),
+                    'profit': money(r[11]),
                     'pair_type': r[12],
                     'is_excluded': bool(r[13]),
                     'exclude_reason': r[14],
@@ -236,7 +237,7 @@ class PnlData:
 
             clauses = ["s.status = ?"]
             params: list = [COMPLETED_STATUS]
-            clauses.append("NOT EXISTS (SELECT 1 FROM pnl_pairing p WHERE p.sell_id = s.ID AND (p.sell_id_sub = s.ID_sub OR (p.sell_id_sub IS NULL AND s.ID_sub IS NULL)))")
+            clauses.append("NOT EXISTS (SELECT 1 FROM pnl_pairing p WHERE p.sell_id = s.ID AND (p.sell_id_sub = s.ID_sub OR (p.sell_id_sub IS NULL AND s.ID_sub IS NULL)) AND (p.sell_from IS NULL OR p.sell_from = s.[from]))")
             if data_user:
                 clauses.append("s.data_user = ?")
                 params.append(data_user)
@@ -270,7 +271,7 @@ class PnlData:
                     'sell_id': r[0], 'sell_id_sub': r[1], 'sell_from': r[2],
                     'item_name': r[3], 'weapon_name': r[4],
                     'weapon_float': r[5], 'float_range': r[6],
-                    'sell_price': float(r[7] or 0),
+                    'sell_price': money(r[7]),
                     'sell_order_time': r[8],
                     'steam_hash_name': r[9], 'data_user': r[10],
                     'status': r[11], 'status_sub': r[12],
@@ -298,6 +299,7 @@ class PnlData:
             data = request.get_json() or {}
             sell_id = data.get('sell_id')
             sell_id_sub = data.get('sell_id_sub')
+            sell_from = data.get('sell_from')
             relax_hash = bool(data.get('relax_hash', False))
             relax_user = bool(data.get('relax_user', False))
 
@@ -305,16 +307,18 @@ class PnlData:
                 return jsonify({'success': False, 'message': 'sell_id 必填'}), 400
 
             db = DatabaseManager()
-            sell_rows = db.execute_query(
-                """
+            sell_sql = """
                 SELECT data_user, steam_hash_name, item_name
                 FROM sell
                 WHERE ID = ?
                   AND (ID_sub IS ? OR (ID_sub IS NULL AND ? IS NULL))
-                LIMIT 1
-                """,
-                (sell_id, sell_id_sub, sell_id_sub)
-            )
+                """
+            sell_params = [sell_id, sell_id_sub, sell_id_sub]
+            if sell_from:
+                # 传了平台时按平台精确匹配(可选,兼容旧前端)
+                sell_sql += " AND [from] = ?"
+                sell_params.append(sell_from)
+            sell_rows = db.execute_query(sell_sql + " LIMIT 1", tuple(sell_params))
             if not sell_rows:
                 return jsonify({'success': False, 'message': '未找到该出售记录'}), 404
             data_user, steam_hash_name, item_name = sell_rows[0]
@@ -360,7 +364,7 @@ class PnlData:
                     'buy_id': r[0], 'buy_id_sub': r[1], 'buy_from': r[2],
                     'item_name': r[3], 'weapon_name': r[4],
                     'weapon_float': r[5], 'float_range': r[6],
-                    'buy_price': float(r[7] or 0),
+                    'buy_price': money(r[7]),
                     'buy_order_time': r[8],
                     'steam_hash_name': r[9], 'data_user': r[10],
                     'qty': qty, 'used': used, 'remaining': remaining,

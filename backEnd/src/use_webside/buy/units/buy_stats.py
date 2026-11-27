@@ -106,15 +106,23 @@ class BuyStats:
             weapon_types = data.get('weapon_types', [])
             float_ranges = data.get('float_ranges', [])
 
+            if isinstance(weapon_types, str):
+                weapon_types = [weapon_types]
+            if isinstance(float_ranges, str):
+                float_ranges = [float_ranges]
+
             conditions = []
+            params = []
 
-            if weapon_types and len(weapon_types) > 0:
-                weapon_type_conditions = "', '".join(weapon_types)
-                conditions.append(f"weapon_type IN ('{weapon_type_conditions}')")
+            if weapon_types:
+                placeholders = ','.join(['?' for _ in weapon_types])
+                conditions.append(f"weapon_type IN ({placeholders})")
+                params.extend(weapon_types)
 
-            if float_ranges and len(float_ranges) > 0:
-                float_range_conditions = "', '".join(float_ranges)
-                conditions.append(f"float_range IN ('{float_range_conditions}')")
+            if float_ranges:
+                placeholders = ','.join(['?' for _ in float_ranges])
+                conditions.append(f"float_range IN ({placeholders})")
+                params.extend(float_ranges)
 
             where_clause = ""
             if conditions:
@@ -134,9 +142,9 @@ class BuyStats:
             {where_clause}
             """
 
-            success, result = db.select(sql)
+            result = db.execute_query(sql, tuple(params))
 
-            if success and result:
+            if result:
                 row = result[0]
                 stats = {
                     'totalCount': row[0],
@@ -165,6 +173,6 @@ class BuyStats:
             print(f"获取统计数据失败: {e}")
             return jsonify({
                 'success': False,
-                'message': str(e),
+                'message': '获取统计数据失败',
                 'data': {}
             }), 500

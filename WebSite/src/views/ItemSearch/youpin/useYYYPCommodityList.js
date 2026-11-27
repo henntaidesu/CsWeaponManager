@@ -844,9 +844,10 @@ export function useYYYPCommodityList(props, emit) {
       ElMessage.error('发布详情缺失，请关闭后重试')
       return
     }
-    const purchasePrice = parseFloat(unitPrice)
+    // 按「分」取整，避免浮点误差
+    const purchasePrice = Math.round(parseFloat(unitPrice) * 100) / 100
     const purchaseNum = parseInt(quantity)
-    const totalAmount = purchasePrice * purchaseNum
+    const totalAmount = Math.round(purchasePrice * purchaseNum * 100) / 100
     const incrementServiceCode = autoReceived ? [1001] : []
 
     submittingWanted.value = true

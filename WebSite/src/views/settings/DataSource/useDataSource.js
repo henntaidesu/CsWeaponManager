@@ -3897,6 +3897,11 @@ export function useDataSource() {
       ElMessage.error('请输入Steam用户名和密码')
       return
     }
+    // 列表接口只返回打码后的密码（******后4位），重新登录需要手动输入真实密码
+    if (editForm.value.steamPassword.startsWith('******')) {
+      ElMessage.warning('已保存的密码不会回显，请重新输入Steam密码')
+      return
+    }
 
     steamLoginLoading.value = true
 

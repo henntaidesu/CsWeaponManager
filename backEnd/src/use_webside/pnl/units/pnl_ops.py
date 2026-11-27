@@ -55,6 +55,7 @@ class PnlOps:
                     buy_id_sub=data.get('buy_id_sub'),
                     sell_id_sub=data.get('sell_id_sub'),
                     quantity=quantity,
+                    sell_from=data.get('sell_from'),
                 )
             elif buy_price is not None and buy_price != '':
                 ok, msg, pairing_id = manual_pair_price(
@@ -62,6 +63,7 @@ class PnlOps:
                     buy_price=buy_price,
                     sell_id_sub=data.get('sell_id_sub'),
                     quantity=quantity,
+                    sell_from=data.get('sell_from'),
                 )
             else:
                 return jsonify({'success': False, 'message': '请选择买入记录或输入购入价'}), 400

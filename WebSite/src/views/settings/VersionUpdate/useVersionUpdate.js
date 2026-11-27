@@ -31,7 +31,10 @@ export function useVersionUpdate() {
   /** 轮询检测的定时器，用于清理 */
   let pollTimer = null
   const POLL_INTERVAL_MS = 2000
-  const POLL_START_DELAY_MS = 10000
+  /** 等待服务下线的轮询间隔（要短一些，避免错过快速重启的下线窗口） */
+  const POLL_DOWN_INTERVAL_MS = 1000
+  /** 最多等多久服务下线；超过仍未下线视为重启/更新未生效 */
+  const POLL_DOWN_TIMEOUT_MS = 60 * 1000
   const POLL_TIMEOUT_MS = 5 * 60 * 1000
   let currentFilePath = ''
 
@@ -555,38 +558,70 @@ export function useVersionUpdate() {
 
   // 检测 Backend 是否已启动（专用健康检查接口）
   const checkBackendRunning = () => {
-    return fetch(apiUrls.backendHealth(), { method: 'GET' })
+    return fetch(apiUrls.backendHealth(), { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(5000) })
       .then(r => r.ok)
       .catch(() => false)
   }
 
   // 检测 Spider 是否已启动（专用健康检查接口）
   const checkSpiderRunning = () => {
-    return fetch(apiUrls.spiderHealth(), { method: 'GET' })
+    return fetch(apiUrls.spiderHealth(), { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(5000) })
       .then(r => r.ok)
       .catch(() => false)
   }
 
-  // 轮询直到 Backend 与 Spider 均返回运行
-  const pollUntilServicesReady = (startTime) => {
-    if (Date.now() - startTime > POLL_TIMEOUT_MS) {
-      applyingUpdate.value = false
-      updateRestartStatus.value = ''
-      ElMessage.warning('检测超时，请手动刷新页面确认系统是否已更新')
+  // 结束轮询并关闭遮罩
+  const finishPolling = () => {
+    if (pollTimer) clearTimeout(pollTimer)
+    pollTimer = null
+    applyingUpdate.value = false
+    updateRestartStatus.value = ''
+  }
+
+  // 第一阶段：等待服务确实下线（任一健康检查失败），最多等 POLL_DOWN_TIMEOUT_MS
+  // kind: 'update' | 'restart'，用于区分文案
+  const pollUntilServicesDown = (kind, startTime) => {
+    const label = kind === 'restart' ? '重启' : '更新'
+    if (Date.now() - startTime > POLL_DOWN_TIMEOUT_MS) {
+      finishPolling()
+      ElMessage.warning(`${label}未生效：等待 ${POLL_DOWN_TIMEOUT_MS / 1000} 秒服务始终没有下线，请检查日志或手动${label}`)
       return
     }
-    updateRestartStatus.value = '正在检测 Backend 与 Spider 服务...'
+    updateRestartStatus.value = `${label}程序已启动，等待服务下线...`
     Promise.all([checkBackendRunning(), checkSpiderRunning()]).then(([backendOk, spiderOk]) => {
-      if (backendOk && spiderOk) {
-        if (pollTimer) clearTimeout(pollTimer)
-        pollTimer = null
-        applyingUpdate.value = false
-        updateRestartStatus.value = ''
-        ElMessage.success('系统更新成功')
+      if (!backendOk || !spiderOk) {
+        // 服务确实下线过，进入第二阶段等待恢复
+        pollUntilServicesReady(kind, Date.now())
         return
       }
-      pollTimer = setTimeout(() => pollUntilServicesReady(startTime), POLL_INTERVAL_MS)
+      pollTimer = setTimeout(() => pollUntilServicesDown(kind, startTime), POLL_DOWN_INTERVAL_MS)
     })
+  }
+
+  // 第二阶段：服务下线后，轮询直到 Backend 与 Spider 均恢复
+  const pollUntilServicesReady = (kind, startTime) => {
+    const label = kind === 'restart' ? '重启' : '更新'
+    if (Date.now() - startTime > POLL_TIMEOUT_MS) {
+      finishPolling()
+      ElMessage.warning(`服务已下线但检测超时，请手动刷新页面确认系统是否已${label}完成`)
+      return
+    }
+    updateRestartStatus.value = '服务已下线，正在等待 Backend 与 Spider 恢复...'
+    Promise.all([checkBackendRunning(), checkSpiderRunning()]).then(([backendOk, spiderOk]) => {
+      if (backendOk && spiderOk) {
+        finishPolling()
+        ElMessage.success(kind === 'restart' ? '系统重启成功' : '系统更新成功')
+        return
+      }
+      pollTimer = setTimeout(() => pollUntilServicesReady(kind, startTime), POLL_INTERVAL_MS)
+    })
+  }
+
+  // 启动「先等下线、再等恢复」的检测
+  const startRestartDetection = (kind) => {
+    if (pollTimer) clearTimeout(pollTimer)
+    pollTimer = null
+    pollUntilServicesDown(kind, Date.now())
   }
 
   // 执行更新（调用 update.bat），然后灰屏并轮询检测服务
@@ -598,12 +633,7 @@ export function useVersionUpdate() {
       }
       overlayTitle.value = '系统更新中'
       applyingUpdate.value = true
-      updateRestartStatus.value = '更新程序已启动，10 秒后开始检测服务...'
-      if (pollTimer) clearTimeout(pollTimer)
-      pollTimer = setTimeout(() => {
-        pollTimer = null
-        pollUntilServicesReady(Date.now())
-      }, POLL_START_DELAY_MS)
+      startRestartDetection('update')
     } catch (err) {
       console.error('执行更新失败:', err)
       const serverMsg = err.response?.data?.error
@@ -664,12 +694,7 @@ export function useVersionUpdate() {
       }
       overlayTitle.value = '系统重启中'
       applyingUpdate.value = true
-      updateRestartStatus.value = '重启程序已启动，10 秒后开始检测服务...'
-      if (pollTimer) clearTimeout(pollTimer)
-      pollTimer = setTimeout(() => {
-        pollTimer = null
-        pollUntilServicesReady(Date.now())
-      }, POLL_START_DELAY_MS)
+      startRestartDetection('restart')
     } catch (err) {
       console.error('重启系统失败:', err)
       const serverMsg = err.response?.data?.error

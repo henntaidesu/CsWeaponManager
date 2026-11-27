@@ -168,19 +168,18 @@ class BuyFilters:
                 ORDER BY status_sub
                 """
             else:
-                safe_status = status.replace("'", "''")
-                sql = f"""
+                sql = """
                 SELECT DISTINCT status_sub
                 FROM buy
-                WHERE status = '{safe_status}'
+                WHERE status = ?
                   AND status_sub IS NOT NULL
                   AND status_sub != ''
                 ORDER BY status_sub
                 """
-            success, result = db.select(sql)
+            result = db.execute_query(sql, (status,) if status and status != 'all' else ())
 
             sub_list = []
-            if success and result:
+            if result:
                 for row in result:
                     if row[0]:
                         sub_list.append(row[0])

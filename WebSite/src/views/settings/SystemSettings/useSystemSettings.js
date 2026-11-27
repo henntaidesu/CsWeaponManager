@@ -8,8 +8,11 @@ export function useSystemSettings() {
     enableLogin: false,
     username: '',
     password: '',
+    currentPassword: '',
     allowExternalAccess: false
   })
+  // 服务器上当前是否已开启登录（已开启时修改安全设置需要输入当前密码）
+  const loginEnabledOnServer = ref(false)
 
   const loadSettings = async () => {
     try {
@@ -20,8 +23,10 @@ export function useSystemSettings() {
           enableLogin: response.data.data.enableLogin || false,
           username: response.data.data.username || '',
           password: '',  // 不从服务器加载密码
+          currentPassword: '',
           allowExternalAccess: response.data.data.allowExternalAccess || false
         }
+        loginEnabledOnServer.value = !!response.data.data.enableLogin
       } else {
         ElMessage.error(response.data.message || '加载设置失败')
       }
@@ -67,7 +72,7 @@ export function useSystemSettings() {
           ElMessage.warning('请输入用户名')
           return
         }
-        if (!basicSettings.value.password) {
+        if (!basicSettings.value.password && !loginEnabledOnServer.value) {
           ElMessage.warning('请输入密码')
           return
         }
@@ -77,6 +82,7 @@ export function useSystemSettings() {
         enableLogin: basicSettings.value.enableLogin,
         username: basicSettings.value.username,
         password: basicSettings.value.password,
+        currentPassword: basicSettings.value.currentPassword,
         allowExternalAccess: basicSettings.value.allowExternalAccess
       })
       
@@ -84,6 +90,8 @@ export function useSystemSettings() {
         ElMessage.success(response.data.message || '设置保存成功')
         // 清空密码输入框
         basicSettings.value.password = ''
+        basicSettings.value.currentPassword = ''
+        loginEnabledOnServer.value = !!basicSettings.value.enableLogin
       } else {
         ElMessage.error(response.data.message || '保存设置失败')
       }
@@ -110,6 +118,7 @@ export function useSystemSettings() {
 
   return {
     basicSettings,
+    loginEnabledOnServer,
     saveSettings,
     resetForm,
     handleLoginToggle,

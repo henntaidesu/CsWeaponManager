@@ -157,25 +157,26 @@ class YyypMessageBoxData:
         try:
             data = request.get_json()
             keyword = data.get('keyword', '').strip()
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             if not keyword:
                 return jsonify({'success': False, 'message': '关键词不能为空', 'data': []}), 400
 
-            keyword_escaped = keyword.replace("'", "''")
+            like = f"%{keyword}%"
+            kw_params = (like, like, like, like)
             offset = (page - 1) * page_size
             db = DatabaseManager()
 
             sql_count = f"""
             SELECT COUNT(*)
             FROM yyyp_messagebox
-            WHERE title LIKE '%{keyword_escaped}%'
-               OR message_text LIKE '%{keyword_escaped}%'
-               OR orderNo LIKE '%{keyword_escaped}%'
-               OR sentName LIKE '%{keyword_escaped}%'
+            WHERE title LIKE ?
+               OR message_text LIKE ?
+               OR orderNo LIKE ?
+               OR sentName LIKE ?
             """
-            result_count = db.execute_query(sql_count, ())
+            result_count = db.execute_query(sql_count, kw_params)
             total_count = result_count[0][0] if result_count else 0
 
             sql = f"""
@@ -194,14 +195,14 @@ class YyypMessageBoxData:
                 status,
                 data_user
             FROM yyyp_messagebox
-            WHERE title LIKE '%{keyword_escaped}%'
-               OR message_text LIKE '%{keyword_escaped}%'
-               OR orderNo LIKE '%{keyword_escaped}%'
-               OR sentName LIKE '%{keyword_escaped}%'
+            WHERE title LIKE ?
+               OR message_text LIKE ?
+               OR orderNo LIKE ?
+               OR sentName LIKE ?
             ORDER BY createTime DESC
             LIMIT {page_size} OFFSET {offset}
             """
-            result = db.execute_query(sql, ())
+            result = db.execute_query(sql, kw_params)
 
             messages = []
             if result:
@@ -234,23 +235,22 @@ class YyypMessageBoxData:
             data = request.get_json()
             start_date = data.get('start_date')
             end_date = data.get('end_date')
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             if not start_date or not end_date:
                 return jsonify({'success': False, 'message': '开始日期和结束日期不能为空', 'data': []}), 400
 
-            start_date = str(start_date).replace("'", "''")
-            end_date = str(end_date).replace("'", "''")
+            date_params = (str(start_date), str(end_date))
             offset = (page - 1) * page_size
             db = DatabaseManager()
 
             sql_count = f"""
             SELECT COUNT(*)
             FROM yyyp_messagebox
-            WHERE DATE(createTime) BETWEEN '{start_date}' AND '{end_date}'
+            WHERE DATE(createTime) BETWEEN ? AND ?
             """
-            result_count = db.execute_query(sql_count, ())
+            result_count = db.execute_query(sql_count, date_params)
             total_count = result_count[0][0] if result_count else 0
 
             sql = f"""
@@ -269,11 +269,11 @@ class YyypMessageBoxData:
                 status,
                 data_user
             FROM yyyp_messagebox
-            WHERE DATE(createTime) BETWEEN '{start_date}' AND '{end_date}'
+            WHERE DATE(createTime) BETWEEN ? AND ?
             ORDER BY createTime DESC
             LIMIT {page_size} OFFSET {offset}
             """
-            result = db.execute_query(sql, ())
+            result = db.execute_query(sql, date_params)
 
             messages = []
             if result:
@@ -305,23 +305,25 @@ class YyypMessageBoxData:
         try:
             data = request.get_json()
             message_types = data.get('message_types', [])
-            page = data.get('page', 1)
-            page_size = data.get('page_size', 20)
+            page = max(int(data.get('page', 1)), 1)
+            page_size = max(int(data.get('page_size', 20)), 1)
 
             if not message_types:
                 return jsonify({'success': False, 'message': '消息类型不能为空', 'data': []}), 400
 
-            escaped_types = [t.replace("'", "''") for t in message_types]
-            types_str = "', '".join(escaped_types)
+            if isinstance(message_types, str):
+                message_types = [message_types]
+            type_params = tuple(message_types)
+            types_placeholders = ', '.join(['?'] * len(type_params))
             offset = (page - 1) * page_size
             db = DatabaseManager()
 
             sql_count = f"""
             SELECT COUNT(*)
             FROM yyyp_messagebox
-            WHERE sentName IN ('{types_str}')
+            WHERE sentName IN ({types_placeholders})
             """
-            result_count = db.execute_query(sql_count, ())
+            result_count = db.execute_query(sql_count, type_params)
             total_count = result_count[0][0] if result_count else 0
 
             sql = f"""
@@ -340,11 +342,11 @@ class YyypMessageBoxData:
                 status,
                 data_user
             FROM yyyp_messagebox
-            WHERE sentName IN ('{types_str}')
+            WHERE sentName IN ({types_placeholders})
             ORDER BY createTime DESC
             LIMIT {page_size} OFFSET {offset}
             """
-            result = db.execute_query(sql, ())
+            result = db.execute_query(sql, type_params)
 
             messages = []
             if result:

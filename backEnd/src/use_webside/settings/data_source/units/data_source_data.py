@@ -5,7 +5,7 @@
 from flask import jsonify, request
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
+from .data_source_ops import mask_config, restore_masked
 import json
 from datetime import datetime
 
@@ -95,12 +95,11 @@ class DataSourceData:
                                 config_json['lastUpdate'] = current_time
 
                                 try:
-                                    updated_value = json.dumps(config_json).replace("'", "''")
-                                    update_sql = (
-                                        f"UPDATE config SET value = '{updated_value}' "
-                                        f"WHERE dataID = {data_id} AND key2 = 'config'"
+                                    # 参数化写入：MySQL 会把字面量里的 \" 当转义吃掉，导致嵌套 JSON 损坏
+                                    db.execute_update(
+                                        "UPDATE config SET value = ? WHERE dataID = ? AND key2 = 'config'",
+                                        (json.dumps(config_json), data_id),
                                     )
-                                    Date_base().update(update_sql)
                                     print(f"[自动迁移] 为 dataID={data_id} ({data_name}) 添加 lastUpdate: {current_time}")
                                 except Exception as update_error:
                                     print(f"[自动迁移] 更新 lastUpdate 失败: {update_error}")
@@ -159,6 +158,9 @@ class DataSourceData:
                     datasource_groups[key]['enabled'] = status == '1'
 
             datasources = list(datasource_groups.values())
+            # 凭据类字段只返回打码值（编辑保存时打码值会被换回原值）
+            for ds in datasources:
+                ds['config'] = mask_config(ds['config'])
 
             return jsonify({
                 'success': True,
@@ -170,7 +172,7 @@ class DataSourceData:
             Log().write_log(f"获取数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -196,11 +198,10 @@ class DataSourceData:
             new_id = max_id + 1
 
             data_type = data.get('type', '')
-            data_name = data['dataName'].replace("'", "''")
+            data_name = data['dataName']
             status = '1' if data.get('enabled', True) else '0'
 
             config_json = data.get('configJson', '{}')
-            config_json_escaped = config_json.replace("'", "''")
 
             # 从配置JSON中提取steamID
             steam_id = ''
@@ -213,21 +214,13 @@ class DataSourceData:
                 )
             except:
                 pass
-            steam_id_escaped = steam_id.replace("'", "''") if steam_id else ''
 
-            insert_sql = (
-                f"INSERT INTO config (dataID, dataName, key1, key2, value, status, steamID) "
-                f"VALUES ({new_id}, '{data_name}', '{data_type}', 'config', "
-                f"'{config_json_escaped}', '{status}', '{steam_id_escaped}')"
+            # 参数化写入：MySQL 会把字面量里的 \" 当转义吃掉，导致嵌套 JSON 损坏
+            db.execute_insert(
+                "INSERT INTO config (dataID, dataName, key1, key2, value, status, steamID) "
+                "VALUES (?, ?, ?, 'config', ?, ?, ?)",
+                (new_id, data_name, data_type, config_json, status, steam_id or ''),
             )
-
-            ok = Date_base().insert(insert_sql)
-
-            if ok is not True:
-                return jsonify({
-                    'success': False,
-                    'message': '添加数据源失败'
-                }), 500
 
             return jsonify({
                 'success': True,
@@ -246,7 +239,7 @@ class DataSourceData:
             Log().write_log(f"添加数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -255,11 +248,11 @@ class DataSourceData:
         try:
             db = DatabaseManager()
 
-            select_sql = (
-                f"SELECT dataID, dataName, key1, key2, value, status, steamID "
-                f"FROM config WHERE dataID = {data_id} AND key2 = 'config'"
+            result = db.execute_query(
+                "SELECT dataID, dataName, key1, key2, value, status, steamID "
+                "FROM config WHERE dataID = ? AND key2 = 'config'",
+                (data_id,),
             )
-            result = db.execute_query(select_sql, ())
 
             if not result:
                 return jsonify({
@@ -281,7 +274,7 @@ class DataSourceData:
                 'type': data_type,
                 'enabled': status == '1',
                 'steamID': steam_id or '',
-                'config': config_json
+                'config': mask_config(config_json)
             }
 
             return jsonify({
@@ -293,7 +286,7 @@ class DataSourceData:
             Log().write_log(f"获取数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -309,12 +302,28 @@ class DataSourceData:
                 }), 400
 
             db = DatabaseManager()
-            data_name = data.get('dataName', '').replace("'", "''")
+            data_name = data.get('dataName', '')
             data_type = data.get('type', '')
             status = '1' if data.get('enabled', True) else '0'
 
             config_json = data.get('configJson', '{}')
-            config_json_escaped = config_json.replace("'", "''")
+
+            # 列表接口给的是打码值：前端未改动的凭据字段原样提交回来时，换回数据库里的原值
+            try:
+                new_config = json.loads(config_json)
+                if isinstance(new_config, dict) and any(isinstance(v, str) and v.startswith('******')
+                                                        for v in new_config.values()):
+                    old_rows = db.execute_query(
+                        "SELECT value FROM config WHERE dataID = ? AND key2 = 'config'", (data_id,))
+                    old_config = {}
+                    if old_rows and old_rows[0][0]:
+                        try:
+                            old_config = json.loads(old_rows[0][0])
+                        except (TypeError, ValueError):
+                            old_config = {}
+                    config_json = json.dumps(restore_masked(new_config, old_config), ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
 
             # 从配置JSON中提取steamID
             steam_id = ''
@@ -327,23 +336,13 @@ class DataSourceData:
                 )
             except:
                 pass
-            steam_id_escaped = steam_id.replace("'", "''") if steam_id else ''
 
-            update_sql = (
-                f"UPDATE config "
-                f"SET dataName = '{data_name}', key1 = '{data_type}', "
-                f"value = '{config_json_escaped}', status = '{status}', "
-                f"steamID = '{steam_id_escaped}' "
-                f"WHERE dataID = {data_id} AND key2 = 'config'"
+            # 参数化写入：MySQL 会把字面量里的 \" 当转义吃掉，导致嵌套 JSON 损坏
+            db.execute_update(
+                "UPDATE config SET dataName = ?, key1 = ?, value = ?, status = ?, steamID = ? "
+                "WHERE dataID = ? AND key2 = 'config'",
+                (data_name, data_type, config_json, status, steam_id or '', data_id),
             )
-
-            ok = Date_base().update(update_sql)
-
-            if ok is not True:
-                return jsonify({
-                    'success': False,
-                    'message': '更新数据源失败'
-                }), 500
 
             return jsonify({
                 'success': True,
@@ -354,17 +353,15 @@ class DataSourceData:
             Log().write_log(f"更新数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500
 
     @staticmethod
     def delete_data_source(data_id):
         """删除数据源"""
         try:
-            check_sql = f"SELECT COUNT(*) FROM config WHERE dataID = {data_id}"
-
             db = DatabaseManager()
-            result = db.execute_query(check_sql, ())
+            result = db.execute_query("SELECT COUNT(*) FROM config WHERE dataID = ?", (data_id,))
 
             if not result or result[0][0] == 0:
                 return jsonify({
@@ -372,24 +369,16 @@ class DataSourceData:
                     'message': '数据源不存在'
                 }), 404
 
-            delete_sql = f"DELETE FROM config WHERE dataID = {data_id}"
+            db.execute_update("DELETE FROM config WHERE dataID = ?", (data_id,))
 
-            ok = Date_base().update(delete_sql)
-
-            if ok is True:
-                return jsonify({
-                    'success': True,
-                    'message': '数据源删除成功'
-                }), 200
-            else:
-                return jsonify({
-                    'success': False,
-                    'message': '删除数据源失败'
-                }), 500
+            return jsonify({
+                'success': True,
+                'message': '数据源删除成功'
+            }), 200
 
         except Exception as e:
             Log().write_log(f"删除数据源失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'服务器错误: {str(e)}'
+                'message': '服务器错误，详情请查看后端日志'
             }), 500

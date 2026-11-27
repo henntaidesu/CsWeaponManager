@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import jsonify, request
 from src.db_manager.csfloat.model import CsFloatBuyModel
 from src.db_manager.index.model.buy import BuyModel
+from src.use_webside.pnl.units.pnl_engine import delete_trades_with_pairings
 from src.db_manager.index.model.weapon_classID import WeaponClassIDModel
 
 # 导入状态映射模块
@@ -192,8 +193,9 @@ class BuyInsert:
             from datetime import datetime, timedelta
             cutoff_time = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
             deleted_csfloat = CsFloatBuyModel.delete_all("data_user = ? AND created_at >= ?", (user_id, cutoff_time))
-            deleted_buy = BuyModel.delete_all(
-                "data_user = ? AND order_time >= ? AND `from` = 'csfloat'", (user_id, cutoff_time)
+            # 同一事务内连同引用这些买入的盈亏配对一起删除
+            deleted_buy, _ = delete_trades_with_pairings(
+                'buy', "data_user = ? AND order_time >= ? AND `from` = 'csfloat'", (user_id, cutoff_time)
             )
             return jsonify({
                 "success": True, "message": "删除成功",
@@ -212,8 +214,9 @@ class BuyInsert:
             if not from_time:
                 return jsonify({"success": False, "error": "缺少 from_time 参数"}), 400
             deleted_csfloat = CsFloatBuyModel.delete_all("data_user = ? AND created_at >= ?", (user_id, from_time))
-            deleted_buy = BuyModel.delete_all(
-                "data_user = ? AND order_time >= ? AND `from` = 'csfloat'", (user_id, from_time)
+            # 同一事务内连同引用这些买入的盈亏配对一起删除
+            deleted_buy, _ = delete_trades_with_pairings(
+                'buy', "data_user = ? AND order_time >= ? AND `from` = 'csfloat'", (user_id, from_time)
             )
             return jsonify({
                 "success": True, "message": "删除成功",

@@ -1,6 +1,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { apiUrls } from '@/config/api'
+import DOMPurify from 'dompurify'
 
 export function useRentFormYYYP(props, { emit }) {
   const autoPricingLoading = ref(false)
@@ -569,6 +570,8 @@ export function useRentFormYYYP(props, { emit }) {
     autoPricingLoading,
     // 赔付方式相关
     getItemCompensationMode,
+    // 第三方富文本净化后再渲染
+    sanitizeHtml: (html) => DOMPurify.sanitize(html || ''),
     // 0CD相关
     canItemEnableZeroCD
   }

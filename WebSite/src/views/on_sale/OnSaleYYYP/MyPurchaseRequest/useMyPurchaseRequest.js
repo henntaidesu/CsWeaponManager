@@ -2,6 +2,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { apiUrls } from '@/config/api.js'
+import { escapeHtml } from '@/utils/escapeHtml.js'
 
 export default {
   name: 'MyPurchaseRequest',
@@ -420,16 +421,16 @@ export default {
             loading.value = false
 
             // 显示API返回的msg，让用户再次确认
-            let reconfirmMessage = confirmResult.message
+            let reconfirmMessage = escapeHtml(confirmResult.message)
 
             // 在消息后添加新价格信息
-            reconfirmMessage = `${reconfirmMessage}\n\n加价后价格: ¥${newPrice}`
+            reconfirmMessage = `${reconfirmMessage}\n\n加价后价格: ¥${escapeHtml(newPrice)}`
 
             // 替换换行符为<br>
             reconfirmMessage = reconfirmMessage.replace(/\n/g, '<br>')
 
             // 将新价格标记为红色粗体
-            const newPriceStr = String(newPrice)
+            const newPriceStr = escapeHtml(newPrice)
             const escapedPrice = newPriceStr.replace(/\./g, '\\.')
             const priceRegex = new RegExp(`¥${escapedPrice}(?!\\d)`, 'g')
             reconfirmMessage = reconfirmMessage.replace(
@@ -490,16 +491,16 @@ export default {
 
           const priceData = result.data
           // 构建确认消息
-          let confirmMessage = result.message || `确定要为 "${item.item_name}" 加价吗？`
+          let confirmMessage = escapeHtml(result.message || `确定要为 "${item.item_name}" 加价吗？`)
 
           // 在消息后添加新价格信息（rankFirstPrice）
-          confirmMessage = `${confirmMessage}\n\n加价后价格: ¥${priceData.new_price}`
+          confirmMessage = `${confirmMessage}\n\n加价后价格: ¥${escapeHtml(priceData.new_price)}`
 
           // 替换换行符为<br>
           confirmMessage = confirmMessage.replace(/\n/g, '<br>')
 
           // 将新价格（rankFirstPrice）标记为红色粗体
-          const newPriceStr = String(priceData.new_price)
+          const newPriceStr = escapeHtml(priceData.new_price)
           const escapedPrice = newPriceStr.replace(/\./g, '\\.')
           const priceRegex = new RegExp(`¥${escapedPrice}(?!\\d)`, 'g')
           confirmMessage = confirmMessage.replace(
@@ -773,9 +774,10 @@ export default {
     // 提交发布求购（两步：预检查 → 确认 → 提交）
     const handleSubmitPublish = async (submitData) => {
       const { unitPrice, quantity, autoReceived, templateData } = submitData
-      const purchasePrice = parseFloat(unitPrice)
+      // 按「分」取整，避免浮点误差
+      const purchasePrice = Math.round(parseFloat(unitPrice) * 100) / 100
       const purchaseNum = parseInt(quantity)
-      const totalAmount = purchasePrice * purchaseNum
+      const totalAmount = Math.round(purchasePrice * purchaseNum * 100) / 100
       const incrementServiceCode = autoReceived ? [1001] : []
 
       const ti = templateData.template_info
@@ -824,9 +826,9 @@ export default {
         // 步骤2：确认弹框
         await ElMessageBox.confirm(
           `确定发布求购吗？<br>` +
-          `单价：<span style="color:#F56C6C;font-weight:bold;">¥${purchasePrice}</span>，` +
-          `数量：<span style="font-weight:bold;">${purchaseNum}</span><br>` +
-          `需支付：<span style="color:#F56C6C;font-weight:bold;">¥${preCheckResult.needPaymentAmount}</span>`,
+          `单价：<span style="color:#F56C6C;font-weight:bold;">¥${escapeHtml(purchasePrice)}</span>，` +
+          `数量：<span style="font-weight:bold;">${escapeHtml(purchaseNum)}</span><br>` +
+          `需支付：<span style="color:#F56C6C;font-weight:bold;">¥${escapeHtml(preCheckResult.needPaymentAmount)}</span>`,
           '确认发布求购',
           {
             confirmButtonText: '确定',

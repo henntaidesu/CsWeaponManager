@@ -56,20 +56,23 @@ class AutoManagerFilters:
                         data_name = steam_id
 
                     # 查询该 steamID 在库存中的物品数量
+                    # steamID 来自 config 表（可被用户写入），classid 来自请求参数，都要参数化
                     if classid_filter:
-                        count_sql = f"""
+                        count_sql = """
                         SELECT COUNT(*)
                         FROM steam_inventory
-                        WHERE data_user = '{steam_id}' AND if_inventory = '1' AND classid = '{classid_filter}'
+                        WHERE data_user = ? AND if_inventory = '1' AND classid = ?
                         """
+                        count_params = (steam_id, classid_filter)
                     else:
-                        count_sql = f"""
+                        count_sql = """
                         SELECT COUNT(*)
                         FROM steam_inventory
-                        WHERE data_user = '{steam_id}' AND if_inventory = '1'
+                        WHERE data_user = ? AND if_inventory = '1'
                         """
+                        count_params = (steam_id,)
 
-                    count_result = db.execute_query(count_sql, ())
+                    count_result = db.execute_query(count_sql, count_params)
                     item_count = count_result[0][0] if count_result else 0
 
                     steam_ids.append({
@@ -88,7 +91,7 @@ class AutoManagerFilters:
             Log().write_log(f"查询Steam账号列表失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'error': f'查询失败: {str(e)}'
+                'error': '查询失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -100,10 +103,13 @@ class AutoManagerFilters:
 
             # 构建 WHERE 条件
             where_conditions = []
+            params = []
             if key1:
-                where_conditions.append(f"key1 = '{key1}'")
+                where_conditions.append("key1 = ?")
+                params.append(key1)
             if key2:
-                where_conditions.append(f"key2 = '{key2}'")
+                where_conditions.append("key2 = ?")
+                params.append(key2)
 
             if not where_conditions:
                 return jsonify({
@@ -122,7 +128,7 @@ class AutoManagerFilters:
             """
 
             db = DatabaseManager()
-            result = db.execute_query(sql, ())
+            result = db.execute_query(sql, tuple(params))
 
             data = []
             if result:

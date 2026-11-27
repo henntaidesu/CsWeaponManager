@@ -5,7 +5,7 @@
 """
 from flask import jsonify, request
 from src.units.log import Log
-from src.units.execution_db import Date_base, DatabaseManager
+from src.units.execution_db import DatabaseManager
 from src.db_manager.index.model.auto_search_weapon import AutoSearchWeaponModel
 
 
@@ -20,8 +20,14 @@ class SearchConfig:
         已暂停的数据源（status='0'）不返回，避免调度继续使用失效账号
         """
         try:
-            sql = f"SELECT value FROM config WHERE key1 = '{key1}' and key2 = '{key2}' and (status IS NULL or status != '0')"
-            flag, data = Date_base().select(sql)
+            # 参数化查询：key1/key2 来自 URL 路径，拼进 SQL 可导出整张 config 表（含各平台凭据）
+            try:
+                data = DatabaseManager().execute_query(
+                    "SELECT value FROM config WHERE key1 = ? and key2 = ? and (status IS NULL or status != '0')",
+                    (key1, key2))
+            except Exception as e:
+                Log().write_log(f"查询配置失败 [{key1}/{key2}]: {e}", 'error')
+                data = None
             return jsonify(data), 200
         except Exception as e:
             Log().write_log(f"获取配置失败 [{key1}/{key2}]: {str(e)}", 'error')
@@ -46,29 +52,19 @@ class SearchConfig:
                     'message': '缺少必要参数'
                 }), 400
 
-            data_name_escaped = data_name.replace("'", "''")
-            key1_escaped = key1.replace("'", "''")
-            key2_escaped = key2.replace("'", "''")
-            value_escaped = value.replace("'", "''")
+            db = DatabaseManager()
+            existing = db.execute_query(
+                "SELECT dataID, dataName, key1, key2, value FROM config WHERE dataName = ? AND key1 = ? AND key2 = ?",
+                (data_name, key1, key2))
 
-            sql = f"SELECT dataID, dataName, key1, key2, value FROM config WHERE dataName = '{data_name_escaped}' AND key1 = '{key1_escaped}' AND key2 = '{key2_escaped}'"
-            flag, existing = Date_base().select(sql)
-
-            if flag and existing and len(existing) > 0:
+            if existing:
                 dataID = existing[0][0]
                 Log().write_log(f"更新现有配置，dataID: {dataID}", 'info')
-                update_sql = f"""
-                    UPDATE config
-                    SET value = '{value_escaped}'
-                    WHERE dataID = {dataID}
-                """
-                Date_base().update(update_sql)
+                db.execute_update("UPDATE config SET value = ? WHERE dataID = ?", (value, dataID))
             else:
-                insert_sql = f"""
-                    INSERT INTO config (dataName, key1, key2, value, status)
-                    VALUES ('{data_name_escaped}', '{key1_escaped}', '{key2_escaped}', '{value_escaped}', '1')
-                """
-                Date_base().insert(insert_sql)
+                db.execute_update(
+                    "INSERT INTO config (dataName, key1, key2, value, status) VALUES (?, ?, ?, ?, '1')",
+                    (data_name, key1, key2, value))
 
             return jsonify({
                 'success': True,
@@ -79,7 +75,7 @@ class SearchConfig:
             Log().write_log(f"保存配置失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'保存失败: {str(e)}'
+                'message': '保存失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -116,28 +112,17 @@ class SearchConfig:
                     'message': '缺少必要参数'
                 }), 400
 
-            select_sql = f"SELECT dataID FROM config WHERE dataID = {config_id}"
-            flag, existing = Date_base().select(select_sql)
-            if not (flag and existing):
+            db = DatabaseManager()
+            existing = db.execute_query("SELECT dataID FROM config WHERE dataID = ?", (config_id,))
+            if not existing:
                 return jsonify({
                     'success': False,
                     'message': '配置不存在或已被删除'
                 }), 404
 
-            data_name_escaped = data_name.replace("'", "''")
-            key1_escaped = key1.replace("'", "''")
-            key2_escaped = key2.replace("'", "''")
-            value_escaped = value.replace("'", "''")
-
-            update_sql = f"""
-                UPDATE config
-                SET dataName = '{data_name_escaped}',
-                    key1 = '{key1_escaped}',
-                    key2 = '{key2_escaped}',
-                    value = '{value_escaped}'
-                WHERE dataID = {config_id}
-            """
-            Date_base().update(update_sql)
+            db.execute_update(
+                "UPDATE config SET dataName = ?, key1 = ?, key2 = ?, value = ? WHERE dataID = ?",
+                (data_name, key1, key2, value, config_id))
 
             Log().write_log(f"更新配置成功，dataID: {config_id}", 'info')
             return jsonify({
@@ -150,7 +135,7 @@ class SearchConfig:
             Log().write_log(f"更新配置失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'更新失败: {str(e)}'
+                'message': '更新失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -164,10 +149,13 @@ class SearchConfig:
             key2 = request.args.get('key2')
 
             where_conditions = []
+            params = []
             if key1:
-                where_conditions.append(f"key1 = '{key1}'")
+                where_conditions.append("key1 = ?")
+                params.append(key1)
             if key2:
-                where_conditions.append(f"key2 = '{key2}'")
+                where_conditions.append("key2 = ?")
+                params.append(key2)
 
             if not where_conditions:
                 return jsonify({
@@ -183,7 +171,7 @@ class SearchConfig:
                 WHERE {where_clause}
                 ORDER BY dataID DESC
             """
-            flag, result = Date_base().select(sql)
+            result = DatabaseManager().execute_query(sql, tuple(params))
 
             data = []
             if result:
@@ -208,7 +196,7 @@ class SearchConfig:
             Log().write_log(f"获取配置列表失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'获取失败: {str(e)}'
+                'message': '获取失败，详情请查看后端日志'
             }), 500
 
     @staticmethod
@@ -244,8 +232,7 @@ class SearchConfig:
                     'warning'
                 )
 
-            sql = f"DELETE FROM config WHERE dataID = {config_id}"
-            Date_base().delete(sql)
+            DatabaseManager().execute_update("DELETE FROM config WHERE dataID = ?", (config_id,))
 
             return jsonify({
                 'success': True,
@@ -256,5 +243,5 @@ class SearchConfig:
             Log().write_log(f"删除配置失败: {str(e)}", 'error')
             return jsonify({
                 'success': False,
-                'message': f'删除失败: {str(e)}'
+                'message': '删除失败，详情请查看后端日志'
             }), 500

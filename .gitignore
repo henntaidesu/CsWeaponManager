@@ -813,3 +813,6 @@ backEnd/csweaponmanager copy 2.db
 backEnd/csweaponmanager copy 2.db-shm
 backEnd/csweaponmanager copy 2.db-wal
 1.txt
+
+# 安全审计报告含 Spider 私有细节与漏洞细节，不入库、不随包分发
+安全审计与修复建议报告_*.md

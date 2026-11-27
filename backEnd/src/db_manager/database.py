@@ -16,6 +16,8 @@ import os
 import sys
 import re
 import threading
+import time
+import weakref
 from contextlib import contextmanager
 from typing import List, Dict, Any, Optional, Tuple
 from ..units.read_conf import read_conf
@@ -337,6 +339,9 @@ def _mysql_type_allows_default(mysql_type: str) -> bool:
 _MYSQL_TEXTLIKE = ('VARCHAR', 'CHAR', 'TEXT')
 _MYSQL_INDEX_PREFIX = 64
 
+# 线程本地 MySQL 连接的最长复用时间（秒），超过后主动重建
+_MYSQL_CONN_MAX_AGE = 3600
+
 
 class DatabaseManager:
     """数据库管理器 - 单例模式，支持 SQLite / MySQL 双后端"""
@@ -359,6 +364,10 @@ class DatabaseManager:
             self.last_error = ''
             # 后端代次：每次热切换加一，线程本地的旧连接据此失效重连
             self._backend_generation = 0
+            # 所有线程的 MySQL 连接登记表 {线程 ident: (线程弱引用, 连接)}，
+            # 用于回收已退出线程遗留的连接（Flask 每个请求一个线程，线程结束后连接不会自动关闭）
+            self._mysql_registry = {}
+            self._mysql_registry_lock = threading.Lock()
             self.initialized = True
             self._load_backend_config()
             self._setup_database()
@@ -481,6 +490,10 @@ class DatabaseManager:
                 pass
             conn = None
             self._local.mysql_conn = None
+        if conn is not None and time.monotonic() - getattr(self._local, 'mysql_born', 0) > _MYSQL_CONN_MAX_AGE:
+            # 复用上限：连接存活超过上限后主动重建，避免长期占用与服务端 wait_timeout 问题
+            self.close_thread_connection()
+            conn = None
         if conn is not None:
             try:
                 conn.ping(reconnect=True)
@@ -491,6 +504,7 @@ class DatabaseManager:
                 except Exception:
                     pass
                 self._local.mysql_conn = None
+        self._sweep_dead_mysql_conns()
         import pymysql
         conn = pymysql.connect(
             host=self.mysql_config['host'],
@@ -514,7 +528,45 @@ class DatabaseManager:
 
         self._local.mysql_conn = conn
         self._local.mysql_gen = self._backend_generation
+        self._local.mysql_born = time.monotonic()
+        current = threading.current_thread()
+        with self._mysql_registry_lock:
+            self._mysql_registry[current.ident] = (weakref.ref(current), conn)
         return conn
+
+    def _sweep_dead_mysql_conns(self):
+        """关闭已退出线程遗留的 MySQL 连接（线程本地变量无法被其他线程访问，只能靠登记表回收）"""
+        dead = []
+        with self._mysql_registry_lock:
+            for ident, (thread_ref, conn) in list(self._mysql_registry.items()):
+                thread = thread_ref()
+                if thread is None or not thread.is_alive():
+                    dead.append(conn)
+                    del self._mysql_registry[ident]
+        for conn in dead:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def close_thread_connection(self):
+        """
+        关闭当前线程持有的 MySQL 连接（SQLite 每次操作都会关闭连接，无需处理）。
+        建议在 Flask 中注册：
+            @app.teardown_request
+            def _close_db(exc): DatabaseManager().close_thread_connection()
+        """
+        conn = getattr(self._local, 'mysql_conn', None)
+        self._local.mysql_conn = None
+        with self._mysql_registry_lock:
+            entry = self._mysql_registry.get(threading.get_ident())
+            if entry is not None and entry[1] is conn:
+                del self._mysql_registry[threading.get_ident()]
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     @contextmanager
     def get_connection(self):
@@ -557,7 +609,12 @@ class DatabaseManager:
                 cursor.execute(tsql, params)
             else:
                 cursor.execute(tsql)
-            return cursor.fetchall()
+            rows = cursor.fetchall()
+            if self.db_type == 'mysql':
+                # autocommit=False 下只读不提交会让长生命周期线程一直停留在旧快照（REPEATABLE READ），
+                # 查询后提交以结束读事务，下次查询能看到其他连接已提交的数据
+                conn.commit()
+            return rows
 
     def execute_update(self, sql: str, params: tuple = ()) -> int:
         """执行更新语句，返回受影响的行数"""
@@ -706,7 +763,8 @@ class DatabaseManager:
             for idx in indexes:
                 idx_name = idx.get('name', f"idx_{table_name}_{idx['columns'][0]}")
                 idx_cols = ', '.join([f'[{col}]' for col in idx['columns']])
-                idx_sql = (f"CREATE INDEX IF NOT EXISTS {idx_name} "
+                unique = 'UNIQUE ' if idx.get('unique') else ''
+                idx_sql = (f"CREATE {unique}INDEX IF NOT EXISTS {idx_name} "
                            f"ON {table_name} ({idx_cols})")
                 self.execute_update(idx_sql)
         return True
@@ -758,7 +816,8 @@ class DatabaseManager:
                         parts.append(f"`{col}`({_MYSQL_INDEX_PREFIX})")
                     else:
                         parts.append(f"`{col}`")
-                idx_sql = (f"CREATE INDEX `{idx_name}` "
+                unique = 'UNIQUE ' if idx.get('unique') else ''
+                idx_sql = (f"CREATE {unique}INDEX `{idx_name}` "
                            f"ON `{table_name}` ({', '.join(parts)})")
                 try:
                     self.execute_update(idx_sql)
@@ -767,6 +826,46 @@ class DatabaseManager:
                     if '1061' not in str(e) and 'Duplicate key name' not in str(e):
                         print(f"创建索引 {idx_name} 失败: {e}")
         return True
+
+    def ensure_indexes(self, table_name: str, indexes: List[Dict[str, Any]]) -> Tuple[bool, str]:
+        """
+        为已存在的表补建索引（支持 unique）。
+        已存在同名索引时跳过；创建失败（如已有重复数据导致唯一索引建不起来）不抛异常，
+        返回 (False, 错误信息) 由调用方记录警告。
+        """
+        ok, err = True, ''
+        col_types = {}
+        if self.db_type == 'mysql':
+            col_types = {c['name']: str(c['type'] or '').upper()
+                         for c in self.get_table_columns(table_name)}
+        for idx in indexes or []:
+            idx_name = idx.get('name', f"idx_{table_name}_{idx['columns'][0]}")
+            unique = 'UNIQUE ' if idx.get('unique') else ''
+            try:
+                if self.db_type == 'mysql':
+                    exists = self.execute_query(
+                        "SELECT 1 FROM information_schema.statistics "
+                        "WHERE table_schema=? AND table_name=? AND index_name=? LIMIT 1",
+                        (self.mysql_database, table_name, idx_name))
+                    if exists:
+                        continue
+                    parts = []
+                    for col in idx['columns']:
+                        ctype = col_types.get(col, 'VARCHAR(255)')
+                        if any(t in ctype for t in _MYSQL_TEXTLIKE):
+                            parts.append(f"`{col}`({_MYSQL_INDEX_PREFIX})")
+                        else:
+                            parts.append(f"`{col}`")
+                    self.execute_update(f"CREATE {unique}INDEX `{idx_name}` "
+                                        f"ON `{table_name}` ({', '.join(parts)})")
+                else:
+                    idx_cols = ', '.join(f'[{col}]' for col in idx['columns'])
+                    self.execute_update(f"CREATE {unique}INDEX IF NOT EXISTS {idx_name} "
+                                        f"ON {table_name} ({idx_cols})")
+            except Exception as e:
+                ok, err = False, str(e)
+                self.last_error = err
+        return ok, err
 
     @staticmethod
     def _mysql_default(default) -> str:

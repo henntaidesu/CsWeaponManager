@@ -123,7 +123,7 @@
                 <div
                   v-if="getItemCompensationMode(item.assetid)?.depositCompensationRichContent"
                   class="compensation-text"
-                  v-html="getItemCompensationMode(item.assetid).depositCompensationRichContent"
+                  v-html="sanitizeHtml(getItemCompensationMode(item.assetid).depositCompensationRichContent)"
                 ></div>
               </div>
             </div>

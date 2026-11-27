@@ -5,7 +5,46 @@
 """
 from flask import jsonify, request
 from src.units.log import Log
+import ipaddress
 import traceback
+
+
+# Shell 接口允许执行的命令（整条命令精确匹配）。
+# 前端目前没有任何地方调用 shell 接口（证书安装 / 校验都在后端内部拼命令），所以白名单为空，
+# 即该接口拒绝一切命令；以后前端确需某条命令时，把完整命令原样加到这里。
+SHELL_COMMAND_WHITELIST = frozenset()
+
+# connect 只允许连本机与私有网段（局域网模拟器 / 手机）
+_ALLOWED_ADB_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+
+
+def is_shell_command_allowed(command):
+    return isinstance(command, str) and command.strip() in SHELL_COMMAND_WHITELIST
+
+
+def validate_adb_address(address):
+    """
+    校验 connect 的目标地址：host[:port]，host 只能是 localhost / 127.x / 私有网段 IPv4，端口为 1-65535 的数字。
+    返回规范化后的 'host:port'，不合法返回 None。
+    """
+    if not isinstance(address, str):
+        return None
+    address = address.strip()
+    host, sep, port = address.rpartition(':')
+    if not sep:
+        host, port = address, '5555'
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        return None
+    if host.lower() == 'localhost':
+        return f"127.0.0.1:{int(port)}"
+    try:
+        ip = ipaddress.IPv4Address(host)
+    except ValueError:
+        return None
+    if not any(ip in net for net in _ALLOWED_ADB_NETWORKS):
+        return None
+    return f"{ip}:{int(port)}"
 
 
 # 全局ADB管理器实例（避免每次请求都创建新实例导致连接断开）
@@ -32,8 +71,9 @@ class DevToolsAdb:
             from src.units.ADB import ADBManager
 
             data = request.get_json() or {}
-            timeout = data.get('timeout', 0.5)
-            max_workers = data.get('max_workers', 50)
+            # 限制扫描参数，避免被用来长时间占满线程
+            timeout = min(max(float(data.get('timeout', 0.5)), 0.1), 3.0)
+            max_workers = min(max(int(data.get('max_workers', 50)), 1), 100)
 
             Log().write_log(f"开始扫描局域网ADB设备，超时: {timeout}s", 'info')
 
@@ -65,7 +105,7 @@ class DevToolsAdb:
     def connect_device():
         """连接到指定地址的设备"""
         try:
-            data = request.get_json()
+            data = request.get_json() or {}
             address = data.get('address')
 
             if not address:
@@ -73,6 +113,15 @@ class DevToolsAdb:
                     'success': False,
                     'message': '设备地址不能为空'
                 }), 400
+
+            normalized = validate_adb_address(address)
+            if not normalized:
+                Log().write_log(f"拒绝连接 ADB 设备（地址不在允许范围）: {address}", 'warning')
+                return jsonify({
+                    'success': False,
+                    'message': '只允许连接本机（127.0.0.1 / localhost）或局域网私有地址，端口须为数字'
+                }), 400
+            address = normalized
 
             adb = get_adb_manager()
 
@@ -415,7 +464,7 @@ class DevToolsAdb:
     def execute_shell(serial):
         """在设备上执行shell命令"""
         try:
-            data = request.get_json()
+            data = request.get_json() or {}
             command = data.get('command')
 
             if not command:
@@ -423,6 +472,13 @@ class DevToolsAdb:
                     'success': False,
                     'message': '命令不能为空'
                 }), 400
+
+            if not is_shell_command_allowed(command):
+                Log().write_log(f"拒绝执行不在白名单内的 ADB shell 命令: {str(command)[:200]}", 'warning')
+                return jsonify({
+                    'success': False,
+                    'message': '该命令不在允许执行的列表中'
+                }), 403
 
             from src.units.ADB import ADBManager
 

@@ -3,8 +3,49 @@ import vue from '@vitejs/plugin-vue'
 import path from 'path'
 import fs from 'fs'
 
+// 开发模式下直接从仓库根的 weapon_imgs/ 提供饰品图片（只允许该目录内的 .png）
+const weaponImgsPlugin = () => ({
+  name: 'weapon-imgs',
+  configureServer(server) {
+    const weaponImgsPath = path.resolve(__dirname, '..', 'weapon_imgs')
+
+    server.middlewares.use((req, res, next) => {
+      if (!req.url || !req.url.startsWith('/weapon_imgs/')) {
+        next()
+        return
+      }
+
+      const urlPath = req.url.split('?')[0]
+      let filename
+      try {
+        filename = decodeURIComponent(urlPath.slice('/weapon_imgs/'.length))
+      } catch {
+        res.statusCode = 400
+        res.end('Bad request')
+        return
+      }
+
+      // 防路径穿越：解析后必须仍在 weapon_imgs 目录内，且只允许 .png
+      const filePath = path.resolve(weaponImgsPath, filename)
+      if (!filePath.startsWith(weaponImgsPath + path.sep) || path.extname(filePath).toLowerCase() !== '.png') {
+        res.statusCode = 403
+        res.end('Forbidden')
+        return
+      }
+
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        res.setHeader('Content-Type', 'image/png')
+        fs.createReadStream(filePath).pipe(res)
+      } else {
+        res.statusCode = 404
+        res.end('Image not found')
+      }
+    })
+  }
+})
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), weaponImgsPlugin()],
   
   resolve: {
     alias: {
@@ -13,9 +54,9 @@ export default defineConfig({
   },
   
   server: {
-    host: '0.0.0.0', // 允许外部访问
+    // 开发服务器不做登录校验，只给本机用；外网访问请用生产模式的 9003（带登录校验）
+    host: 'localhost',
     port: 9003,
-    allowedHosts: ['all'], // 允许所有域名访问
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:9001',
@@ -78,34 +119,6 @@ export default defineConfig({
         }
       }
     }
-  },
-  
-  configureServer(server) {
-    const weaponImgsPath = path.join(__dirname, '..', 'weapon_imgs')
-    
-    server.middlewares.use((req, res, next) => {
-      if (req.url && req.url.startsWith('/weapon_imgs/')) {
-        const urlPath = req.url.split('?')[0]
-        const filename = decodeURIComponent(urlPath.replace('/weapon_imgs/', ''))
-        const filePath = path.join(weaponImgsPath, filename)
-        
-        if (fs.existsSync(filePath)) {
-          const ext = path.extname(filePath).toLowerCase()
-          const contentTypes = {
-            '.png': 'image/png',
-            '.jpg': 'image/jpeg',
-            '.jpeg': 'image/jpeg'
-          }
-          res.setHeader('Content-Type', contentTypes[ext] || 'image/jpeg')
-          fs.createReadStream(filePath).pipe(res)
-        } else {
-          res.statusCode = 404
-          res.end('Image not found')
-        }
-      } else {
-        next()
-      }
-    })
   },
   
   define: {

@@ -27,10 +27,20 @@
               type="password" 
               show-password
               style="width: 300px;" 
-              placeholder="请输入密码"
+              :placeholder="loginEnabledOnServer ? '留空则不修改密码' : '请输入密码'"
             />
           </el-form-item>
-          
+
+          <el-form-item label="当前密码" v-if="loginEnabledOnServer">
+            <el-input
+              v-model="basicSettings.currentPassword"
+              type="password"
+              show-password
+              style="width: 300px;"
+              placeholder="修改用户名、密码、登录或外网开关时必填"
+            />
+          </el-form-item>
+
           <el-form-item label="允许外网访问">
             <el-switch 
               v-model="basicSettings.allowExternalAccess" 

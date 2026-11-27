@@ -10,8 +10,9 @@ import sys
 import logging
 
 import requests
-from flask import Flask, send_from_directory, request, Response
-from flask_cors import CORS
+from flask import Flask, send_from_directory, request, Response, jsonify
+
+from src.units import access_guard
 
 # 代理目标
 BACKEND_URL = 'http://127.0.0.1:9001'
@@ -32,32 +33,68 @@ def get_static_folder():
 
 # 注意：不设置 static_folder / static_url_path，完全由自定义路由处理
 web_app = Flask('web_server', static_folder=None, static_url_path=None)
-CORS(web_app)
+# 前端与代理同源，不开放跨域（原先的 CORS(web_app) 会让任意网站读写全部接口）
+
+# 转发给 9001/9002 时去掉的请求头：Host 由 requests 重新生成；Origin/Referer 已在这里校验过，
+# 原样转发会让后端把外网访问时的局域网 Origin 当成跨站请求；其余是逐跳头，不应转发
+_DROP_REQUEST_HEADERS = {'host', 'origin', 'referer', 'connection', 'keep-alive', 'transfer-encoding',
+                         'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-connection', 'content-length',
+                         # 客户端自带的来源地址头不可信（可伪造来绕过登录失败节流），统一由代理重写
+                         'x-real-ip', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'}
+
+# 只给 Spider 服务端直连用的接口，不经 9003 对外（返回完整的 CSQAQ ApiToken，前端用不到）
+_INTERNAL_ONLY_API_SUFFIXES = ('/settings/data_source/csqaq/config',)
+
+
+def _forward_headers():
+    headers = {key: value for key, value in request.headers if key.lower() not in _DROP_REQUEST_HEADERS}
+    headers['X-Real-IP'] = request.remote_addr or ''
+    return headers
+
+
+# 读超时（两次收到数据之间的最长间隔）。原来固定 30 秒，迁移/备份等长任务在前端显示失败、后台却还在跑
+_CONNECT_TIMEOUT = 5
+_READ_TIMEOUT = 300
+_LONG_TASK_READ_TIMEOUT = 3600
+_LONG_TASK_PATHS = ('migrateToMysql', 'migrateToSqlite', 'backupToMysql', 'executeSqlFile',
+                    'database_manager/units/data/restore', 'database_manager/units/data/download',
+                    'database_manager/units/data/backup',
+                    'version_update/units/update/downloadUpdate', 'dev_tools/units/csqaq/fetchPriceHistory')
+
+
+def _read_timeout(path):
+    return _LONG_TASK_READ_TIMEOUT if any(key in path for key in _LONG_TASK_PATHS) else _READ_TIMEOUT
+
+
+def _deny(kind, path):
+    denied = access_guard.check_web_request(request, kind, path)
+    if denied:
+        return jsonify({'success': False, 'error': denied[0], 'message': denied[0]}), denied[1]
+    return None
 web_app.static_folder = get_static_folder()
 
 
 @web_app.route('/api/<path:path>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_api(path):
     """代理 /api/* 请求到后端服务器 (9001)"""
+    denied = _deny('api', path)
+    if denied:
+        return denied
+    if path.rstrip('/').endswith(_INTERNAL_ONLY_API_SUFFIXES):
+        return jsonify({'success': False, 'message': '该接口仅供内部服务使用'}), 403
     try:
         url = f'{BACKEND_URL}/{path}'
 
-        # 检查是否为流式端点（如版本更新下载的 SSE 进度流）
-        is_stream = (path.endswith('downloadUpdate')
-                     or 'version_update/units/update/downloadUpdate' in path
-                     or 'dev_tools/units/csqaq/fetchPriceHistory' in path)
-        timeout = 600 if is_stream else 30
-
-        # 转发请求
+        # 一律流式转发：SSE 进度能实时到达前端，下载整库等大文件也不会整个读进内存
         resp = requests.request(
             method=request.method,
             url=url,
-            headers={key: value for key, value in request.headers if key.lower() != 'host'},
+            headers=_forward_headers(),
             data=request.get_data(),
             params=request.args,
             allow_redirects=False,
-            timeout=timeout,
-            stream=is_stream
+            timeout=(_CONNECT_TIMEOUT, _read_timeout(path)),
+            stream=True
         )
 
         # 返回响应
@@ -65,24 +102,24 @@ def proxy_api(path):
         headers = [(name, value) for name, value in resp.raw.headers.items()
                    if name.lower() not in excluded_headers]
 
-        if is_stream:
-            # 保持 SSE 流式响应，使前端能实时收到进度与下载速度
-            return Response(
-                resp.iter_content(chunk_size=1024),
-                resp.status_code,
-                headers,
-                direct_passthrough=True
-            )
-
-        return Response(resp.content, resp.status_code, headers)
+        return Response(
+            resp.iter_content(chunk_size=8192),
+            resp.status_code,
+            headers,
+            direct_passthrough=True
+        )
     except Exception as e:
+        # 详细错误只打印在服务端，不回显给客户端（可能含内部地址等信息）
         print(f"API代理错误: {e}")
-        return {'error': str(e)}, 500
+        return {'success': False, 'error': '后端服务暂时不可用，请稍后重试'}, 502
 
 
 @web_app.route('/spider/<path:path>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_spider(path):
     """代理 /spider/* 请求到爬虫服务器 (9002)"""
+    denied = _deny('spider', path)
+    if denied:
+        return denied
     try:
         url = f'{SPIDER_URL}/{path}'
 
@@ -90,11 +127,11 @@ def proxy_spider(path):
         resp = requests.request(
             method=request.method,
             url=url,
-            headers={key: value for key, value in request.headers if key.lower() != 'host'},
+            headers=_forward_headers(),
             data=request.get_data(),
             params=request.args,
             allow_redirects=False,
-            timeout=30,
+            timeout=(_CONNECT_TIMEOUT, _read_timeout(path)),
             stream=True  # 支持 SSE (Server-Sent Events)
         )
 
@@ -106,7 +143,7 @@ def proxy_spider(path):
         return Response(resp.iter_content(chunk_size=1024), resp.status_code, headers)
     except Exception as e:
         print(f"Spider代理错误: {e}")
-        return {'error': str(e)}, 500
+        return {'success': False, 'error': 'Spider 服务暂时不可用，请稍后重试'}, 502
 
 
 @web_app.route('/', defaults={'path': ''})
@@ -147,7 +184,13 @@ def run_web_server():
     print(f"📁 静态文件目录: {os.path.abspath(web_app.static_folder)}")
     print(f"🔗 访问地址: http://localhost:9003")
     print(f"🔗 访问地址: http://127.0.0.1:9003")
+    # 「外网访问」开关决定监听地址（改开关后需重启生效）；开了外网但没开登录验证时，外部请求会被 access_guard 拒绝
+    host = '0.0.0.0' if access_guard.external_access_enabled() else '127.0.0.1'
+    if host == '0.0.0.0':
+        print("🔗 已开启外网访问，监听 0.0.0.0:9003")
+        if not access_guard.login_enabled():
+            print("⚠️  已开启外网访问但未开启登录验证：外部设备的接口请求将被拒绝，请在「系统设置」中开启登录验证")
     print("=" * 50)
 
     # 线程内运行，必须关闭 reloader（reloader 仅能在主线程工作）
-    web_app.run(debug=False, port=9003, host='0.0.0.0', threaded=True, use_reloader=False)
+    web_app.run(debug=False, port=9003, host=host, threaded=True, use_reloader=False)

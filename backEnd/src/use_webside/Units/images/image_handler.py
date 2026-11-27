@@ -22,6 +22,18 @@ BASE_DIR = get_base_dir()
 WEAPON_IMGS_DIR = BASE_DIR / 'weapon_imgs'
 
 
+def _safe_image_path(image_name):
+    """把请求的图片名解析到 weapon_imgs 目录内；跳出目录（../、绝对路径）或不是 .png 时返回 None"""
+    base = WEAPON_IMGS_DIR.resolve()
+    try:
+        path = (base / image_name).resolve()
+    except (OSError, ValueError):
+        return None
+    if path.suffix.lower() != '.png' or not path.is_relative_to(base):
+        return None
+    return path
+
+
 class ImageHandler:
 
     @staticmethod
@@ -32,9 +44,9 @@ class ImageHandler:
         :return: 图片文件或404错误
         """
         try:
-            image_path = WEAPON_IMGS_DIR / image_name
+            image_path = _safe_image_path(image_name)
 
-            if not image_path.exists() or not image_path.is_file():
+            if image_path is None or not image_path.is_file():
                 return jsonify({
                     'error': 'Image not found',
                     'message': f'图片 {image_name} 不存在'
@@ -61,13 +73,13 @@ class ImageHandler:
         :return: JSON响应，包含exists字段
         """
         try:
-            image_path = WEAPON_IMGS_DIR / image_name
-            exists = image_path.exists() and image_path.is_file()
+            image_path = _safe_image_path(image_name)
+            exists = image_path is not None and image_path.is_file()
 
             return jsonify({
                 'exists': exists,
                 'image_name': image_name,
-                'path': str(image_path) if exists else None
+                'path': None  # 不回显服务器上的绝对路径
             }), 200
 
         except Exception as e:

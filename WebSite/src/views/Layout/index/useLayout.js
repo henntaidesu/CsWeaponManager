@@ -1,6 +1,8 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox, ElMessage } from 'element-plus'
+import axios from 'axios'
+import { apiUrls } from '@/config/api'
 import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 
 export function useLayout() {
@@ -143,7 +145,13 @@ export function useLayout() {
         cancelButtonText: '取消',
         type: 'warning'
       }
-    ).then(() => {
+    ).then(async () => {
+      // 清除服务端会话
+      try {
+        await axios.post(apiUrls.loginLogout())
+      } catch (e) {
+        console.error('退出登录请求失败:', e)
+      }
       // 清除登录状态
       localStorage.removeItem('isLoggedIn')
       localStorage.removeItem('username')

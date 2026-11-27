@@ -707,6 +707,7 @@ export const API_CONFIG = {
     LOGIN_SETTINGS: '/backENDV2/src/use_webside/settings/system_settings/units/login/getSettings',  // 获取登录设置
     LOGIN_SETTINGS_SAVE: '/backENDV2/src/use_webside/settings/system_settings/units/login/saveSettings',  // 保存登录设置
     LOGIN_VERIFY: '/backENDV2/src/use_webside/settings/system_settings/units/login/verify',  // 验证登录
+    LOGIN_LOGOUT: '/backENDV2/src/use_webside/settings/system_settings/units/login/logout',  // 退出登录
 
     // DatabaseManager V2 API
     DB_MANAGER_TABLES: '/backENDV2/src/use_webside/settings/database_manager/units/data/getTables',
@@ -1333,6 +1334,7 @@ export const apiUrls = {
   loginSettings: () => getApiUrl(API_CONFIG.ENDPOINTS.LOGIN_SETTINGS),
   loginSettingsSave: () => getApiUrl(API_CONFIG.ENDPOINTS.LOGIN_SETTINGS_SAVE),
   loginVerify: () => getApiUrl(API_CONFIG.ENDPOINTS.LOGIN_VERIFY),
+  loginLogout: () => getApiUrl(API_CONFIG.ENDPOINTS.LOGIN_LOGOUT),
 
   // DatabaseManager V2 API
   dbManagerTables: () => getApiUrl(API_CONFIG.ENDPOINTS.DB_MANAGER_TABLES),

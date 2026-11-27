@@ -98,13 +98,18 @@ class BaseModel(ABC):
     def delete_all(cls, where_clause: str = None, params: tuple = None) -> int:
         """
         删除满足条件的所有记录
-        
+
         Args:
-            where_clause: WHERE 子句（不包含 WHERE 关键字）
+            where_clause: WHERE 子句（不包含 WHERE 关键字）。
+                只接受代码中的常量 SQL 片段，外部输入必须通过 ? 占位符放进 params，
+                不能拼接进 where_clause。
             params: 参数元组
-        
+
         Returns:
             int: 删除的记录数
+
+        Raises:
+            Exception: 删除失败时抛出（不再返回 0 伪装成"删除了 0 条"）
         """
         from .database import DatabaseManager
         db = DatabaseManager()
@@ -123,17 +128,18 @@ class BaseModel(ABC):
             return affected_rows
         except Exception as e:
             print(f"删除 {table_name} 数据失败: {e}")
-            return 0
-    
+            raise
+
     def _is_new_record(self) -> bool:
         """判断是否为新记录"""
         primary_keys = self._get_primary_keys()
         if not primary_keys:
             return True
         
-        # 检查主键是否都有值
+        # 检查主键是否都有值（0 / '0' 是合法主键；空串已在赋值时归一化为 None）
         for key in primary_keys:
-            if not self._data.get(key):
+            value = self._data.get(key)
+            if value is None or (isinstance(value, str) and value.strip() == ''):
                 return True
         
         # 检查数据库中是否存在该记录
@@ -257,19 +263,28 @@ class BaseModel(ABC):
     
     @classmethod
     def find_all(cls, where: str = "", params: tuple = (), limit: int = None, offset: int = None, order_by: str = None):
-        """查找多条记录"""
+        """
+        查找多条记录
+
+        Args:
+            where: WHERE 子句（不含 WHERE 关键字）。只接受代码中的常量 SQL 片段
+                （历史调用里可能带 ORDER BY 尾巴），外部输入必须走 ? 占位符放进 params。
+            order_by: 只允许模型字段（可用 [] 或 "" 包裹）+ 可选 ASC/DESC，逗号分隔多列；
+                不合法时抛 ValueError。
+            limit / offset: 强制转换为 int。
+        """
         sql = f"SELECT * FROM {cls.get_table_name()}"
-        
+
         if where:
             sql += f" WHERE {where}"
-        
+
         if order_by:
-            sql += f" ORDER BY {order_by}"
-        
+            sql += f" ORDER BY {cls._safe_order_by(order_by)}"
+
         if limit:
-            sql += f" LIMIT {limit}"
+            sql += f" LIMIT {int(limit)}"
             if offset:
-                sql += f" OFFSET {offset}"
+                sql += f" OFFSET {int(offset)}"
         
         try:
             instance = cls()
@@ -280,8 +295,32 @@ class BaseModel(ABC):
             return []
     
     @classmethod
+    def _safe_order_by(cls, order_by: str) -> str:
+        """校验 ORDER BY：字段必须是模型字段，方向只能是 ASC/DESC；返回规范化后的片段"""
+        fields = cls.get_fields()
+        parts = []
+        for term in str(order_by).split(','):
+            tokens = term.split()
+            if not tokens or len(tokens) > 2:
+                raise ValueError(f"非法的 order_by: {order_by!r}")
+            name = tokens[0]
+            if len(name) >= 2 and ((name[0] == '[' and name[-1] == ']') or (name[0] == '"' and name[-1] == '"')):
+                name = name[1:-1]
+            if name not in fields:
+                raise ValueError(f"order_by 字段不在模型 {cls.__name__} 中: {name!r}")
+            direction = tokens[1].upper() if len(tokens) == 2 else ''
+            if direction not in ('', 'ASC', 'DESC'):
+                raise ValueError(f"order_by 方向非法: {tokens[1]!r}")
+            parts.append(f"[{name}] {direction}".rstrip())
+        return ', '.join(parts)
+
+    @classmethod
     def count(cls, where: str = "", params: tuple = ()) -> int:
-        """统计记录数"""
+        """
+        统计记录数
+
+        where 只接受代码中的常量 SQL 片段，外部输入必须走 ? 占位符放进 params。
+        """
         sql = f"SELECT COUNT(*) FROM {cls.get_table_name()}"
         
         if where:
@@ -361,7 +400,7 @@ class BaseModel(ABC):
     
     @classmethod
     def _check_and_update_table_structure(cls) -> bool:
-        """检查并更新表结构：添加缺失字段，删除多余字段"""
+        """检查并更新表结构：添加缺失字段；多余字段只记录警告不删除；补建唯一索引"""
         db = DatabaseManager()
         table_name = cls.get_table_name()
         
@@ -389,18 +428,29 @@ class BaseModel(ABC):
                     print(f"添加字段 {field_name} 失败")
                     return False
         
-        # 检查多余的列并删除（排除主键列）
+        # 多余的列只报告不删除：版本回退或与其他程序共用库时，自动 DROP 会造成不可逆的数据丢失
         extra_columns = existing_field_names - defined_fields
-        for column_name in extra_columns:
-            # 检查是否是主键列，主键列不能删除
-            column_info = existing_columns.get(column_name, {})
-            if column_info.get('pk', False):
-                print(f"表 {table_name} 的字段 {column_name} 是主键，跳过删除")
-                continue
-            
-            print(f"表 {table_name} 存在多余字段 {column_name}，正在删除...")
-            if not db.drop_column(table_name, column_name):
-                print(f"删除字段 {column_name} 失败")
-                return False
-        
+        if extra_columns:
+            msg = f"表 {table_name} 存在模型未定义的字段（已保留，未删除）: {', '.join(sorted(extra_columns))}"
+            print(f"⚠️  {msg}")
+            _log_warning(msg)
+
+        # 已有表补建唯一索引（普通索引仍只在建表时创建）；失败只记录警告，不影响启动
+        unique_indexes = [idx for idx in cls.get_indexes() if idx.get('unique')]
+        if unique_indexes:
+            ok, err = db.ensure_indexes(table_name, unique_indexes)
+            if not ok:
+                msg = f"表 {table_name} 创建唯一索引失败（可能存在重复数据），已跳过: {err}"
+                print(f"⚠️  {msg}")
+                _log_warning(msg)
+
         return True
+
+
+def _log_warning(text: str):
+    """写入 warning 日志（日志模块不可用时静默忽略）"""
+    try:
+        from ..units.log import Log
+        Log().write_log(text, 'warning')
+    except Exception:
+        pass

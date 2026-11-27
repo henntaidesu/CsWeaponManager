@@ -5,7 +5,6 @@
 from flask import jsonify, request
 from src.units.log import Log
 from src.db_manager.database import DatabaseManager
-from src.units.execution_db import Date_base
 from src.units.auto_process.task_scheduler import get_scheduler
 import json
 
@@ -76,24 +75,20 @@ class AutoManagerData:
 
             db = DatabaseManager()
 
-            task_name = data.get('taskName', '').replace("'", "''")
-            automate_type = data.get('automateType', '').replace("'", "''")
+            task_name = data.get('taskName', '')
+            automate_type = data.get('automateType', '')
             config_data = data.get('config', {})
             enabled = '1' if data.get('enabled', True) else '0'
 
             config_json = json.dumps(config_data, ensure_ascii=False)
-            config_json_escaped = config_json.replace("'", "''")
 
-            insert_sql = f"""
-            INSERT INTO config (dataName, key1, key2, value, status)
-            VALUES ('{task_name}', '{automate_type}', 'auto_manager', '{config_json_escaped}', '{enabled}')
-            """
-
-            ok = Date_base().insert(insert_sql)
+            # 参数化写入；直接取本次插入的行 ID（另开连接查 last_insert_rowid() 拿不到）
+            new_id = db.execute_insert(
+                "INSERT INTO config (dataName, key1, key2, value, status) VALUES (?, ?, 'auto_manager', ?, ?)",
+                (task_name, automate_type, config_json, enabled))
+            ok = new_id is not None
 
             if ok is True:
-                last_id_result = db.execute_query("SELECT last_insert_rowid()", ())
-                new_id = last_id_result[0][0] if last_id_result else None
 
                 if enabled == '1':
                     scheduler = get_scheduler()
@@ -132,21 +127,18 @@ class AutoManagerData:
 
             db = DatabaseManager()
 
-            task_name = data.get('taskName', '').replace("'", "''")
-            automate_type = data.get('automateType', '').replace("'", "''")
+            task_name = data.get('taskName', '')
+            automate_type = data.get('automateType', '')
             config_data = data.get('config', {})
             enabled = '1' if data.get('enabled', True) else '0'
 
             config_json = json.dumps(config_data, ensure_ascii=False)
-            config_json_escaped = config_json.replace("'", "''")
 
-            update_sql = f"""
-            UPDATE config
-            SET dataName = '{task_name}', key1 = '{automate_type}', value = '{config_json_escaped}', status = '{enabled}'
-            WHERE dataID = {task_id} AND key2 = 'auto_manager'
-            """
-
-            ok = Date_base().update(update_sql)
+            db.execute_update(
+                "UPDATE config SET dataName = ?, key1 = ?, value = ?, status = ? "
+                "WHERE dataID = ? AND key2 = 'auto_manager'",
+                (task_name, automate_type, config_json, enabled, task_id))
+            ok = True
 
             if ok is True:
                 scheduler = get_scheduler()
@@ -183,9 +175,8 @@ class AutoManagerData:
             except Exception as e:
                 Log().write_log(f"停止任务失败 (taskId={task_id}): {str(e)}", 'warning')
 
-            delete_sql = f"DELETE FROM config WHERE dataID = {task_id} AND key2 = 'auto_manager'"
-
-            ok = Date_base().update(delete_sql)
+            db.execute_update("DELETE FROM config WHERE dataID = ? AND key2 = 'auto_manager'", (task_id,))
+            ok = True
 
             if ok is True:
                 Log().write_log(f"删除自动化任务成功: taskId={task_id}", 'info')

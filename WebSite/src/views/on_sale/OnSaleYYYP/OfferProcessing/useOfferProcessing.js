@@ -262,6 +262,29 @@ export default {
           return
         }
 
+        // 报价操作会转移饰品，先让用户确认（接口要求 confirmed: true）
+        // 报价列表接口不返回金额，这里只能列出物品、数量与订单号
+        try {
+          await ElMessageBox.confirm(
+            `确定要对以下报价执行「${button.name}」吗？
+
+` +
+            `物品：${item.item_name || '未知物品'}
+` +
+            `数量：${item.commodity_quantity || 1} 件
+` +
+            `订单号：${button.order_no || item.order_no || '-'}`,
+            `确认${button.name}`,
+            {
+              confirmButtonText: '确定',
+              cancelButtonText: '取消',
+              type: 'warning'
+            }
+          )
+        } catch {
+          return
+        }
+
         const response = await axios.post(apiUrls.yyypProcessOfferButton(), {
           steamId: props.steamId,
           action: button.action,
@@ -269,7 +292,8 @@ export default {
           orderNo: button.order_no,
           offerType: item.offer_type,
           orderSubStatus: item.order_sub_status,
-          orderType: item.order_type
+          orderType: item.order_type,
+          confirmed: true
         })
 
         if (response.data && response.data.success) {
@@ -367,7 +391,8 @@ export default {
                 orderNo: confirmButton.order_no,
                 offerType: item.offer_type,
                 orderSubStatus: item.order_sub_status,
-                orderType: item.order_type
+                orderType: item.order_type,
+                confirmed: true  // 用户已在「批量处理确认」弹框确认
               })
 
               if (response.data && response.data.success) {
@@ -563,7 +588,8 @@ export default {
                 orderNo: confirmButton.order_no,
                 offerType: item.offer_type,
                 orderSubStatus: item.order_sub_status,
-                orderType: item.order_type
+                orderType: item.order_type,
+                confirmed: true  // 用户已在「批量处理确认」弹框确认
               })
 
               if (response.data && response.data.success) {

@@ -70,7 +70,7 @@ class DBManager:
         ]
     
     def initialize_database(self) -> bool:
-        """初始化数据库 - 按顺序检查并创建所有表，删除不存在的表"""
+        """初始化数据库 - 按顺序检查并创建所有表；代码中未定义的表只报告不删除"""
         print("正在初始化数据库...")
 
         # 获取代码中定义的所有表名
@@ -84,18 +84,21 @@ class DBManager:
         # 获取数据库中所有表名
         db_tables = self.db.get_all_tables()
         
-        # 找出数据库中存在但代码中不存在的表（需要删除的表）
-        tables_to_drop = [table for table in db_tables
+        # 找出数据库中存在但代码中不存在的表
+        unknown_tables = [table for table in db_tables
                           if table.lower() not in defined_table_names_lower]
-        
-        # 删除不存在的表
-        if tables_to_drop:
-            print(f"发现 {len(tables_to_drop)} 个不在代码中定义的表，正在删除...")
-            for table_name in tables_to_drop:
-                if self.db.drop_table(table_name):
-                    print(f"✅ 已删除表: {table_name}")
-                else:
-                    print(f"❌ 删除表失败: {table_name}")
+
+        # 只报告不删除：MySQL 可能与其他程序共用库，版本回退时新表也会被误判为孤儿表，
+        # 自动 DROP 不可逆。如需清理请手动处理（先备份）。
+        if unknown_tables:
+            msg = (f"发现 {len(unknown_tables)} 个不在代码中定义的表（已保留，未删除）: "
+                   f"{', '.join(unknown_tables)}")
+            print(f"⚠️  {msg}")
+            try:
+                from ..units.log import Log
+                Log().write_log(msg, 'warning')
+            except Exception:
+                pass
 
         success_count = 0
         total_count = len(self.models)

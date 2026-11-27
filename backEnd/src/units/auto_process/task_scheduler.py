@@ -404,39 +404,40 @@ class TaskScheduler:
         try:
             from datetime import datetime, timedelta
             
-            db = Date_base()
-            
-            # 获取当前配置
-            query_sql = f"SELECT value FROM config WHERE dataID = {task_id} AND key2 = 'auto_manager'"
-            success, result = db.select(query_sql)
-            
-            if success and result and result[0][0]:
-                # 解析现有配置
+            from src.db_manager.database import DatabaseManager
+
+            db = DatabaseManager()
+
+            # 获取当前配置（参数化查询）
+            result = db.execute_query(
+                "SELECT value FROM config WHERE dataID = ? AND key2 = 'auto_manager'",
+                (int(task_id),))
+
+            if result and result[0][0]:
+                # 解析现有配置（只用来读取间隔时间）
                 current_config = json.loads(result[0][0])
-                
+
                 # 获取间隔时间
                 interval = current_config.get('interval', 30)
-                
+
                 # 计算时间
                 now = datetime.now()
                 next_run = (now + timedelta(minutes=interval)).strftime('%Y-%m-%d %H:%M:%S')
+                last_run = now.strftime('%Y-%m-%d %H:%M:%S')
 
-                # 更新执行时间
+                # 用 json_set 只改 nextRun / lastRun 两个键，不整体覆盖 value，
+                # 避免把执行期间用户在前端保存的其他配置改回旧值（SQLite JSON1 与 MySQL 均支持）
                 if executed:
-                    current_config['lastRun'] = now.strftime('%Y-%m-%d %H:%M:%S')
-                current_config['nextRun'] = next_run
-                
-                # 保存回数据库
-                config_json = json.dumps(current_config, ensure_ascii=False).replace("'", "''")
-                update_sql = f"""
-                UPDATE config 
-                SET value = '{config_json}' 
-                WHERE dataID = {task_id} AND key2 = 'auto_manager'
-                """
-                
-                db.update(update_sql)
-                
-                self.log.write_log(f"任务执行时间已更新 (ID: {task_id}): lastRun={current_config.get('lastRun')}, nextRun={next_run}", 'info')
+                    update_sql = ("UPDATE config SET value = json_set(value, '$.nextRun', ?, '$.lastRun', ?) "
+                                  "WHERE dataID = ? AND key2 = 'auto_manager'")
+                    params = (next_run, last_run, int(task_id))
+                else:
+                    update_sql = ("UPDATE config SET value = json_set(value, '$.nextRun', ?) "
+                                  "WHERE dataID = ? AND key2 = 'auto_manager'")
+                    params = (next_run, int(task_id))
+                db.execute_update(update_sql, params)
+
+                self.log.write_log(f"任务执行时间已更新 (ID: {task_id}): lastRun={last_run if executed else current_config.get('lastRun')}, nextRun={next_run}", 'info')
             
         except Exception as e:
             self.log.write_log(f"更新任务执行时间失败 (taskId={task_id}): {str(e)}", 'error')
