@@ -2,8 +2,8 @@
   <div class="container" @click="handleContainerClick">
     <aside class="sidebar" :class="{ collapsed: isCollapsed }" @click.stop="handleSidebarClick">
       <div class="sidebar-header">
-        <h1 v-if="!isCollapsed">CsWeaponManager</h1>
-        <h1 v-else class="collapsed-title">CS</h1>
+        <!-- 标题前缀固定不动，后半段在收起时被裁剪并淡出 -->
+        <h1 class="sidebar-title">CS<span class="title-rest">WM</span></h1>
       </div>
       <ul>
         <li
@@ -14,7 +14,7 @@
           :title="isCollapsed ? item.title : ''"
         >
           <img :src="item.icon" :alt="item.title" class="menu-icon">
-          <span v-if="!isCollapsed" class="menu-text">{{ item.title }}</span>
+          <span class="menu-text">{{ item.title }}</span>
         </li>
       </ul>
 
@@ -23,13 +23,10 @@
 
       <!-- 用户信息和退出按钮 -->
       <div class="sidebar-footer" v-if="isLoggedIn" @click.stop>
-        <div class="user-info" v-if="!isCollapsed">
+        <div class="user-info">
+          <button @click.stop="handleLogout" class="logout-btn-icon" title="退出登录"></button>
           <span class="username">{{ username }}</span>
-          <button @click.stop="handleLogout" class="logout-btn" title="退出登录">
-            退出
-          </button>
         </div>
-        <button v-else @click.stop="handleLogout" class="logout-btn-icon" title="退出登录"></button>
       </div>
     </aside>
 

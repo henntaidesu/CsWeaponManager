@@ -1954,6 +1954,17 @@ export function useDataSource() {
   }
 
   const startCollection = async (source) => {
+    // 二次确认，避免误触发采集
+    try {
+      await ElMessageBox.confirm(
+        `确定要立即获取「${getSourceTypeLabel(source.type)} - ${source.dataName}」的数据吗？`,
+        '获取确认',
+        { confirmButtonText: '确定获取', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+
     // 如果是悠悠有品，调用爬虫采集
     if (source.type === 'youpin') {
       return startYoupinSpiderCollection(source)

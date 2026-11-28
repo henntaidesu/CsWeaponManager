@@ -26,7 +26,17 @@ div, section, article, aside, main, header, footer, nav {
 /* 防止任何元素有白色背景 - 已移除强制背景色设置 */
 
 /* CSS变量定义 */
+/* 一级导航宽度：展开 / 收起（二级菜单的 left 也读取这里） */
 :root {
+    --main-sidebar-width: 11rem;
+    --main-sidebar-collapsed-width: 4rem;
+    /* 二级导航宽度：展开 / 收起（收起时只保留图标） */
+    --sub-sidebar-width: 11rem;
+    --sub-sidebar-collapsed-width: 3.5rem;
+    /* 一级、二级导航共用：首个菜单项距顶部的距离、菜单项高度与间距，保证两列逐行齐平 */
+    --nav-items-top: 6rem;
+    --nav-item-height: 3.125rem;
+    --nav-item-gap: 0.9375rem;
     --bg-primary: #0d1117;
     --bg-secondary: #161b22;
     --bg-tertiary: #21262d;
@@ -74,6 +84,18 @@ div, section, article, aside, main, header, footer, nav {
     --el-color-info: #7d8590;
 }
 
+@media (min-width: 769px) and (max-width: 1199px) {
+    :root {
+        --nav-item-height: 2.875rem;
+    }
+}
+
+@media (min-width: 768px) and (max-width: 1024px) and (orientation: portrait) {
+    :root {
+        --nav-item-height: 2.625rem;
+    }
+}
+
 /* 容器样式 */
 .container {
     display: flex;
@@ -88,16 +110,18 @@ div, section, article, aside, main, header, footer, nav {
     top: 0;
     left: 0;
     height: 100vh;
-    min-width: calc(15rem - 50px);
-    max-width: calc(20rem - 50px);
-    width: 18vw;
+    min-width: var(--main-sidebar-width);
+    max-width: var(--main-sidebar-width);
+    width: var(--main-sidebar-width);
     background-color: var(--bg-secondary);
-    padding: 1.25rem;
+    /* 展开与收起使用相同内边距，保证图标位置不变 */
+    padding: 1rem 0.5rem;
     flex-shrink: 0;
     border-right: 1px solid var(--border-default);
-    transition: width 0.3s ease, min-width 0.3s ease, max-width 0.3s ease, padding 0.3s ease;
+    transition: width 0.3s ease, min-width 0.3s ease, max-width 0.3s ease;
     z-index: 1000;
     overflow-y: auto;
+    overflow-x: hidden;
     display: flex;
     flex-direction: column;
 }
@@ -107,9 +131,9 @@ div, section, article, aside, main, header, footer, nav {
     top: 0;
     left: 0;
     height: 100vh;
-    min-width: 4rem;
-    max-width: 4rem;
-    width: 4rem;
+    min-width: var(--main-sidebar-collapsed-width);
+    max-width: var(--main-sidebar-collapsed-width);
+    width: var(--main-sidebar-collapsed-width);
     padding: 1rem 0.5rem;
     z-index: 1000;
     overflow-y: auto;
@@ -152,18 +176,18 @@ div, section, article, aside, main, header, footer, nav {
 
 /* 主内容区域 */
 .main-content {
-    margin-left: calc(18vw + 25px);
+    margin-left: calc(var(--main-sidebar-width) + 25px);
     margin-right: 10px;
-    width: calc(100vw - 18vw - 25px - 10px);
+    width: calc(100vw - var(--main-sidebar-width) - 25px - 10px);
     padding: clamp(1rem, 2vw, 1.5rem);
     background-color: var(--bg-primary);
     overflow-y: auto;
 }
 
 .sidebar.collapsed + .main-content {
-    margin-left: calc(4rem + 25px);
+    margin-left: calc(var(--main-sidebar-collapsed-width) + 25px);
     margin-right: 10px;
-    width: calc(100vw - 4rem - 25px - 10px);
+    width: calc(100vw - var(--main-sidebar-collapsed-width) - 25px - 10px);
 }
 
 /* 表格样式 */
@@ -339,22 +363,8 @@ div, section, article, aside, main, header, footer, nav {
 
 /* iPad 横屏和大屏平板 (1024px - 1199px) */
 @media (min-width: 769px) and (max-width: 1199px) {
-    .sidebar {
-        width: 15vw;
-        min-width: 180px;
-        max-width: 220px;
-    }
-
     .main-content {
-        margin-left: calc(15vw + 20px);
-        margin-right: 10px;
-        width: calc(100vw - 15vw - 30px);
         padding: 1.25rem;
-    }
-
-    .sidebar.collapsed + .main-content {
-        margin-left: calc(4rem + 20px);
-        width: calc(100vw - 4rem - 30px);
     }
 
     .grid-5 {
@@ -374,22 +384,8 @@ div, section, article, aside, main, header, footer, nav {
 
 /* iPad 竖屏 (768px - 1024px) */
 @media (min-width: 768px) and (max-width: 1024px) and (orientation: portrait) {
-    .sidebar {
-        width: 200px;
-        min-width: 200px;
-        max-width: 200px;
-    }
-
     .main-content {
-        margin-left: 220px;
-        margin-right: 10px;
-        width: calc(100vw - 230px);
         padding: 1.25rem;
-    }
-
-    .sidebar.collapsed + .main-content {
-        margin-left: calc(4rem + 10px);
-        width: calc(100vw - 4rem - 20px);
     }
 
     .grid-5 {
@@ -501,44 +497,6 @@ div, section, article, aside, main, header, footer, nav {
     .grid-4,
     .grid-5 {
         grid-template-columns: 1fr;
-    }
-}
-
-@media (min-width: 1200px) {
-    .sidebar {
-        width: 16vw;
-        min-width: calc(18rem - 50px);
-    }
-    
-    .main-content {
-        margin-left: calc(16vw + 25px);
-        margin-right: 10px;
-        width: calc(100vw - 16vw - 25px - 10px);
-    }
-    
-    .sidebar.collapsed + .main-content {
-        margin-left: calc(4rem + 25px);
-        margin-right: 10px;
-        width: calc(100vw - 4rem - 25px - 10px);
-    }
-}
-
-@media (min-width: 1600px) {
-    .sidebar {
-        width: 14vw;
-        min-width: calc(20rem - 50px);
-    }
-    
-    .main-content {
-        margin-left: calc(14vw + 25px);
-        margin-right: 10px;
-        width: calc(100vw - 14vw - 25px - 10px);
-    }
-    
-    .sidebar.collapsed + .main-content {
-        margin-left: calc(4rem + 25px);
-        margin-right: 10px;
-        width: calc(100vw - 4rem - 25px - 10px);
     }
 }
 

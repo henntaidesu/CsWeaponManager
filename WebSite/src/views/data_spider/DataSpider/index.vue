@@ -1,72 +1,16 @@
 <template>
-  <div class="data-spider-container" :class="{ 'main-sidebar-collapsed': isMainSidebarCollapsed }">
-    <!-- 二级左侧栏 -->
-    <aside class="secondary-sidebar" :class="{ collapsed: sidebarCollapsed, 'no-transition': !isMounted }">
-      <div class="sidebar-content">
-        <div class="sidebar-header">
-          <!-- 保留标题空位，用于间距 -->
-        </div>
-
-        <ul class="category-list">
-          <li
-            :class="{ active: $route.name === 'DataSpiderSearchRename' }"
-            @click="navigateTo('/data-spider/search-rename')"
-          >
-            <el-icon :size="18">
-              <Edit />
-            </el-icon>
-            <span>爬取改名</span>
-          </li>
-          <li
-            :class="{ active: $route.name === 'DataSpiderSearchPendant' }"
-            @click="navigateTo('/data-spider/search-pendant')"
-          >
-            <el-icon :size="18">
-              <Medal />
-            </el-icon>
-            <span>爬取挂件</span>
-          </li>
-          <li
-            :class="{ active: $route.name === 'DataSpiderInventoryMining' }"
-            @click="navigateTo('/data-spider/inventory-mining')"
-          >
-            <el-icon :size="18">
-              <Search />
-            </el-icon>
-            <span>库存挖掘</span>
-          </li>
-        </ul>
-      </div>
-    </aside>
-
-    <!-- 折叠/展开按钮 -->
-    <div class="toggle-button" :class="{ collapsed: sidebarCollapsed, 'no-transition': !isMounted }" @click="toggleSidebar">
-      <el-icon :size="20">
-        <ArrowLeft v-if="!sidebarCollapsed" />
-        <ArrowRight v-else />
-      </el-icon>
-    </div>
-
-    <!-- 主内容区域 -->
-    <div class="main-wrapper" :class="{ expanded: sidebarCollapsed }" @click="handleContentClick">
-      <router-view />
-    </div>
-  </div>
+  <SecondaryNav :items="navItems" accent="blue">
+    <router-view />
+  </SecondaryNav>
 </template>
 
-
 <script setup>
-import { Search, Edit, Medal, ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
-import { useDataSpider } from './useDataSpider.js'
+import { Search, Edit, Medal } from '@element-plus/icons-vue'
+import SecondaryNav from '@/components/SecondaryNav/index.vue'
 
-const {
-  sidebarCollapsed,
-  isMainSidebarCollapsed,
-  isMounted,
-  navigateTo,
-  toggleSidebar,
-  handleContentClick
-} = useDataSpider()
+const navItems = [
+  { name: 'DataSpiderSearchRename', path: '/data-spider/search-rename', title: '爬取改名', icon: Edit },
+  { name: 'DataSpiderSearchPendant', path: '/data-spider/search-pendant', title: '爬取挂件', icon: Medal },
+  { name: 'DataSpiderInventoryMining', path: '/data-spider/inventory-mining', title: '库存挖掘', icon: Search }
+]
 </script>
-
-<style scoped src="./styles.css"></style>

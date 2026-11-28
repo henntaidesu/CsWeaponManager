@@ -93,6 +93,11 @@ export function useHome() {
   const allComponentsData = ref([])
   const allBuyData = ref([])
   const allSellData = ref([])
+  // 投资组合分析用的全量数据（不受各饼图账号筛选影响）
+  const analyticsInventory = ref([])
+  const analyticsComponents = ref([])
+  const analyticsBuy = ref([])
+  const analyticsSell = ref([])
   const dialogScrollRef = ref(null)
   const loadingMore = ref(false)
   const pageSize = 50
@@ -202,6 +207,7 @@ export function useHome() {
       }
       
       allInventoryData.value = inventoryData // 保存完整数据用于后续筛选
+      if (!steamId || steamId === 'all') analyticsInventory.value = inventoryData
       
       // 计算统计数据（仅在加载全部数据时更新顶部统计卡片）
       if (!steamId || steamId === 'all') {
@@ -326,6 +332,7 @@ export function useHome() {
       }
 
       allComponentsData.value = componentsData // 保存完整数据用于后续筛选
+      if (!steamId || steamId === 'all') analyticsComponents.value = componentsData
 
       // 加载库存组件价格区间分析图表
       await loadComponentChart(componentsData)
@@ -418,6 +425,7 @@ export function useHome() {
       }
       
       allBuyData.value = buyData // 保存完整数据用于后续筛选
+      if (!steamId || steamId === 'all') analyticsBuy.value = buyData
       
       // 加载购入价格区间分析图表
       await loadBuyChart(buyData)
@@ -462,6 +470,7 @@ export function useHome() {
       }
       
       allSellData.value = sellData // 保存完整数据用于后续筛选
+      if (!steamId || steamId === 'all') analyticsSell.value = sellData
       
       // 加载出售价格区间分析图表
       await loadSellChart(sellData)
@@ -486,116 +495,142 @@ export function useHome() {
     }
   }
 
-  // 根据价格区间筛选饰品（组合相同的饰品）
-  const filterItemsByRange = (rangeName) => {
-    const priceRanges = {
-      '¥0-100': { min: 0, max: 100 },
-      '¥101-500': { min: 101, max: 500 },
-      '¥501-1000': { min: 501, max: 1000 },
-      '¥1001-2000': { min: 1001, max: 2000 },
-      '¥2001-5000': { min: 2001, max: 5000 },
-      '¥5001-10000': { min: 5001, max: 10000 },
-      '¥10001-20000': { min: 10001, max: 20000 },
-      '¥20001+': { min: 20001, max: Infinity }
-    }
+  // ========== 价格区间饼图（库存 / 组件 / 购入 / 出售共用） ==========
+  // 区间按 (上一档上限, 本档上限] 划分，避免 100.5 这类小数价格落空
+  const PRICE_RANGES = [
+    { name: '¥0-100', max: 100 },
+    { name: '¥100-500', max: 500 },
+    { name: '¥500-1K', max: 1000 },
+    { name: '¥1K-2K', max: 2000 },
+    { name: '¥2K-5K', max: 5000 },
+    { name: '¥5K-1W', max: 10000 },
+    { name: '¥1W-2W', max: 20000 },
+    { name: '¥2W+', max: Infinity }
+  ]
+  // 区间是有序的：低价冷色 → 高价暖色
+  const PRICE_RANGE_COLORS = ['#9ecae1', '#6baed6', '#3d85c6', '#1f5fa8', '#fdd0a2', '#fdae6b', '#f16913', '#c2410c']
 
-    const range = priceRanges[rangeName]
-    if (!range) return []
+  const getPrice = (item, priceKey) => {
+    const p = parseFloat(item[priceKey])
+    return Number.isFinite(p) && p > 0 ? p : null
+  }
+  const findPriceRange = (price) => PRICE_RANGES.find(r => price <= r.max)
 
-    const filtered = allInventoryData.value.filter(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        return !isNaN(price) && price >= range.min && price <= range.max
+  // 按区间筛选并合并相同饰品（点击扇区后弹窗展示）
+  const filterByRange = (list, priceKey, rangeName) => groupItems(list.filter(item => {
+    const p = getPrice(item, priceKey)
+    return p !== null && findPriceRange(p).name === rangeName
+  }))
+
+  const buildPriceRangeOption = (list, priceKey, mode) => {
+    const isValueMode = mode === 'value'
+    const buckets = PRICE_RANGES.map((r, idx) => ({ ...r, idx, count: 0, totalValue: 0 }))
+    let unpriced = 0
+    list.forEach(item => {
+      const p = getPrice(item, priceKey)
+      if (p === null) { unpriced++; return }
+      const b = buckets[PRICE_RANGES.indexOf(findPriceRange(p))]
+      b.count++
+      b.totalValue += p
+    })
+    const used = buckets.filter(b => b.count > 0)
+    const total = used.reduce((s, b) => s + (isValueMode ? b.totalValue : b.count), 0)
+    const narrow = window.innerWidth <= 1024
+    const fmtMoney = (v) => v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+
+    const data = used.map(b => {
+      const value = isValueMode ? b.totalValue : b.count
+      const showLabel = !narrow && total > 0 && value / total >= 0.04 // 小扇区不画标签，避免重叠
+      return {
+        name: b.name,
+        value,
+        count: b.count,
+        totalValue: b.totalValue,
+        avgPrice: b.totalValue / b.count,
+        itemStyle: { color: PRICE_RANGE_COLORS[b.idx] },
+        label: { show: showLabel },
+        labelLine: { show: showLabel }
       }
-      return false
     })
 
-    // 组合相同的饰品
-    return groupItems(filtered)
+    return {
+      tooltip: {
+        trigger: 'item',
+        formatter: (params) => {
+          const d = params.data
+          return `<b>${params.name}</b><br/>
+                  件数：${d.count} 件<br/>
+                  总价值：¥${d.totalValue.toFixed(2)}<br/>
+                  均价：¥${d.avgPrice.toFixed(2)}<br/>
+                  占比：${params.percent}%<br/>
+                  <span style="color:#888">点击查看饰品列表</span>`
+        },
+        backgroundColor: 'rgba(0, 0, 0, 0.85)',
+        borderColor: '#333',
+        textStyle: { color: '#fff' }
+      },
+      title: {
+        text: isValueMode ? `¥${fmtMoney(total)}` : `${total}`,
+        subtext: (isValueMode ? '总价值' : '有价格件数') + (unpriced > 0 ? `
+另 ${unpriced} 件无价格` : ''),
+        left: 'center',
+        top: '37%',
+        textStyle: { color: '#e6edf3', fontSize: narrow ? 15 : 18, fontWeight: 'bold' },
+        subtextStyle: { color: '#7d8590', fontSize: 12 },
+        itemGap: 4
+      },
+      legend: {
+        type: 'scroll',
+        bottom: 0,
+        left: 'center',
+        icon: 'circle',
+        itemWidth: 10,
+        itemHeight: 10,
+        itemGap: 12,
+        textStyle: { color: '#ccc', fontSize: 12 },
+        pageTextStyle: { color: '#ccc' },
+        pageIconColor: '#ccc',
+        pageIconInactiveColor: '#555'
+      },
+      series: [{
+        name: isValueMode ? '价格区间分布' : '数量区间分布',
+        type: 'pie',
+        radius: narrow ? ['42%', '66%'] : ['40%', '60%'],
+        center: ['50%', '44%'],
+        minAngle: 2,
+        avoidLabelOverlap: true,
+        itemStyle: { borderRadius: 6, borderColor: '#161b22', borderWidth: 2 },
+        label: {
+          color: '#ccc',
+          fontSize: 11,
+          alignTo: 'edge',
+          edgeDistance: 6,
+          lineHeight: 14,
+          formatter: (p) => isValueMode
+            ? `${p.name}\n¥${fmtMoney(p.data.totalValue)}`
+            : `${p.name}\n${p.data.count}件`
+        },
+        labelLine: { length: 8, length2: 8, lineStyle: { color: '#666' } },
+        emphasis: {
+          scaleSize: 6,
+          itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0, 0, 0, 0.5)' }
+        },
+        data
+      }]
+    }
   }
 
-  // 根据价格区间筛选库存组件（组合相同的组件）
-  const filterComponentsByRange = (rangeName) => {
-    const priceRanges = {
-      '¥0-100': { min: 0, max: 100 },
-      '¥101-500': { min: 101, max: 500 },
-      '¥501-1000': { min: 501, max: 1000 },
-      '¥1001-2000': { min: 1001, max: 2000 },
-      '¥2001-5000': { min: 2001, max: 5000 },
-      '¥5001-10000': { min: 5001, max: 10000 },
-      '¥10001-20000': { min: 10001, max: 20000 },
-      '¥20001+': { min: 20001, max: Infinity }
-    }
-
-    const range = priceRanges[rangeName]
-    if (!range) return []
-
-    const filtered = allComponentsData.value.filter(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        return !isNaN(price) && price >= range.min && price <= range.max
+  const initPriceChart = (el, filterFn) => {
+    const chart = echarts.init(el)
+    chart.on('click', (params) => {
+      if (params.componentType === 'series') {
+        selectedRange.value = params.name
+        filteredItems.value = filterFn(params.name)
+        initDisplayedItems()
+        itemListVisible.value = true
       }
-      return false
     })
-
-    // 组合相同的组件
-    return groupItems(filtered)
-  }
-
-  // 根据价格区间筛选购入饰品（组合相同的饰品）
-  const filterBuyItemsByRange = (rangeName) => {
-    const priceRanges = {
-      '¥0-100': { min: 0, max: 100 },
-      '¥101-500': { min: 101, max: 500 },
-      '¥501-1000': { min: 501, max: 1000 },
-      '¥1001-2000': { min: 1001, max: 2000 },
-      '¥2001-5000': { min: 2001, max: 5000 },
-      '¥5001-10000': { min: 5001, max: 10000 },
-      '¥10001-20000': { min: 10001, max: 20000 },
-      '¥20001+': { min: 20001, max: Infinity }
-    }
-
-    const range = priceRanges[rangeName]
-    if (!range) return []
-
-    const filtered = allBuyData.value.filter(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        return !isNaN(price) && price >= range.min && price <= range.max
-      }
-      return false
-    })
-
-    // 组合相同的饰品
-    return groupItems(filtered)
-  }
-
-  // 根据价格区间筛选出售饰品（组合相同的饰品）
-  const filterSellItemsByRange = (rangeName) => {
-    const priceRanges = {
-      '¥0-100': { min: 0, max: 100 },
-      '¥101-500': { min: 101, max: 500 },
-      '¥501-1000': { min: 501, max: 1000 },
-      '¥1001-2000': { min: 1001, max: 2000 },
-      '¥2001-5000': { min: 2001, max: 5000 },
-      '¥5001-10000': { min: 5001, max: 10000 },
-      '¥10001-20000': { min: 10001, max: 20000 },
-      '¥20001+': { min: 20001, max: Infinity }
-    }
-
-    const range = priceRanges[rangeName]
-    if (!range) return []
-
-    const filtered = allSellData.value.filter(item => {
-      if (item.sell_price) {
-        const price = parseFloat(item.sell_price)
-        return !isNaN(price) && price >= range.min && price <= range.max
-      }
-      return false
-    })
-
-    // 组合相同的饰品
-    return groupItems(filtered)
+    return chart
   }
 
   // 组合相同的饰品/组件
@@ -664,641 +699,54 @@ export function useHome() {
   // 加载库存图表
   const loadInventoryChart = async (inventoryData) => {
     await nextTick()
-    
     if (!inventoryChartRef.value) return
-
-    // 定义价格区间
-    const priceRanges = [
-      { name: '0-100', min: 0, max: 100, count: 0, totalValue: 0 },
-      { name: '101-500', min: 101, max: 500, count: 0, totalValue: 0 },
-      { name: '501-1000', min: 501, max: 1000, count: 0, totalValue: 0 },
-      { name: '1001-2000', min: 1001, max: 2000, count: 0, totalValue: 0 },
-      { name: '2001-5000', min: 2001, max: 5000, count: 0, totalValue: 0 },
-      { name: '5001-10000', min: 5001, max: 10000, count: 0, totalValue: 0 },
-      { name: '10001-20000', min: 10001, max: 20000, count: 0, totalValue: 0 },
-      { name: '20001+', min: 20001, max: Infinity, count: 0, totalValue: 0 }
-    ]
-
-    // 统计每个价格区间的数量和总价值
-    inventoryData.forEach(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        if (!isNaN(price)) {
-          for (let range of priceRanges) {
-            if (price >= range.min && price <= range.max) {
-              range.count++
-              range.totalValue += price
-              break
-            }
-          }
-        }
-      }
-    })
-
-    // 根据模式选择数据
-    const isValueMode = inventoryChartMode.value === 'value'
-    const chartData = priceRanges
-      .filter(range => range.count > 0)
-      .map(range => ({
-        name: `¥${range.name}`,
-        value: isValueMode ? range.totalValue : range.count,
-        count: range.count,
-        totalValue: range.totalValue,
-        avgPrice: range.totalValue / range.count
-      }))
-
-    // 初始化或更新图表
     if (!inventoryChart) {
-      inventoryChart = echarts.init(inventoryChartRef.value)
-      
-      // 添加点击事件
-      inventoryChart.on('click', (params) => {
-        if (params.componentType === 'series') {
-          selectedRange.value = params.name
-          filteredItems.value = filterItemsByRange(params.name)
-          initDisplayedItems()
-          itemListVisible.value = true
-        }
-      })
+      inventoryChart = initPriceChart(inventoryChartRef.value, name => filterByRange(allInventoryData.value, 'buy_price', name))
     }
-
-    const option = {
-      tooltip: {
-        trigger: 'item',
-        formatter: (params) => {
-          const data = params.data
-          return `${params.seriesName}<br/>
-                  ${params.name}<br/>
-                  件数: ${data.count} 件<br/>
-                  总价值: ¥${data.totalValue.toFixed(2)}<br/>
-                  平均价格: ¥${data.avgPrice.toFixed(2)}<br/>
-                  占比: ${params.percent}%`
-        },
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        borderColor: '#333',
-        textStyle: {
-          color: '#fff'
-        }
-      },
-      legend: {
-        show: window.innerWidth > 1024,
-        orient: 'vertical',
-        right: '3%',
-        top: 'center',
-        textStyle: {
-          color: '#fff',
-          fontSize: window.innerWidth > 1366 ? 12 : 11
-        },
-        itemWidth: window.innerWidth > 1366 ? 25 : 22,
-        itemHeight: window.innerWidth > 1366 ? 14 : 12,
-        itemGap: window.innerWidth > 1366 ? 10 : 8,
-        formatter: (name) => {
-          const item = chartData.find(d => d.name === name)
-          if (item) {
-            return isValueMode
-              ? `${name}\n${item.count}件 ¥${item.totalValue.toFixed(0)}`
-              : `${name}\n${item.count}件`
-          }
-          return name
-        }
-      },
-      series: [
-        {
-          name: isValueMode ? '价格区间分布' : '数量区间分布',
-          type: 'pie',
-          radius: window.innerWidth > 1366 ? ['40%', '70%'] : window.innerWidth > 1024 ? ['38%', '68%'] : ['35%', '65%'],
-          center: window.innerWidth > 1366 ? ['40%', '50%'] : window.innerWidth > 1024 ? ['42%', '50%'] : ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 10,
-            borderColor: '#1a1a1a',
-            borderWidth: 2
-          },
-          label: {
-            show: true,
-            formatter: (params) => {
-              return isValueMode
-                ? `${params.name}\n${params.data.count}件\n¥${params.data.totalValue.toFixed(0)}`
-                : `${params.name}\n${params.data.count}件`
-            },
-            color: '#fff',
-            fontSize: 11
-          },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold'
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowOffsetX: 0,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
-          },
-          labelLine: {
-            show: true,
-            lineStyle: {
-              color: '#888'
-            }
-          },
-          data: chartData,
-          color: [
-            '#5470c6',
-            '#91cc75',
-            '#fac858',
-            '#ee6666',
-            '#73c0de',
-            '#3ba272',
-            '#fc8452',
-            '#9a60b4'
-          ]
-        }
-      ]
-    }
-
-    inventoryChart.setOption(option)
+    inventoryChart.setOption(buildPriceRangeOption(inventoryData, 'buy_price', inventoryChartMode.value), true)
   }
 
   // 加载库存组件图表
   const loadComponentChart = async (componentsData) => {
     await nextTick()
-    
     if (!componentChartRef.value) return
-
-    // 定义价格区间
-    const priceRanges = [
-      { name: '0-100', min: 0, max: 100, count: 0, totalValue: 0 },
-      { name: '101-500', min: 101, max: 500, count: 0, totalValue: 0 },
-      { name: '501-1000', min: 501, max: 1000, count: 0, totalValue: 0 },
-      { name: '1001-2000', min: 1001, max: 2000, count: 0, totalValue: 0 },
-      { name: '2001-5000', min: 2001, max: 5000, count: 0, totalValue: 0 },
-      { name: '5001-10000', min: 5001, max: 10000, count: 0, totalValue: 0 },
-      { name: '10001-20000', min: 10001, max: 20000, count: 0, totalValue: 0 },
-      { name: '20001+', min: 20001, max: Infinity, count: 0, totalValue: 0 }
-    ]
-
-    // 统计每个价格区间的数量和总价值
-    componentsData.forEach(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        if (!isNaN(price)) {
-          for (let range of priceRanges) {
-            if (price >= range.min && price <= range.max) {
-              range.count++
-              range.totalValue += price
-              break
-            }
-          }
-        }
-      }
-    })
-
-    // 根据模式选择数据
-    const isValueMode = componentChartMode.value === 'value'
-    const chartData = priceRanges
-      .filter(range => range.count > 0)
-      .map(range => ({
-        name: `¥${range.name}`,
-        value: isValueMode ? range.totalValue : range.count,
-        count: range.count,
-        totalValue: range.totalValue,
-        avgPrice: range.totalValue / range.count
-      }))
-
-    // 初始化或更新图表
     if (!componentChart) {
-      componentChart = echarts.init(componentChartRef.value)
-      
-      // 添加点击事件
-      componentChart.on('click', (params) => {
-        if (params.componentType === 'series') {
-          selectedRange.value = params.name
-          filteredItems.value = filterComponentsByRange(params.name)
-          initDisplayedItems()
-          itemListVisible.value = true
-        }
-      })
+      componentChart = initPriceChart(componentChartRef.value, name => filterByRange(allComponentsData.value, 'buy_price', name))
     }
-
-    const option = {
-      tooltip: {
-        trigger: 'item',
-        formatter: (params) => {
-          const data = params.data
-          return `${params.seriesName}<br/>
-                  ${params.name}<br/>
-                  件数: ${data.count} 件<br/>
-                  总价值: ¥${data.totalValue.toFixed(2)}<br/>
-                  平均价格: ¥${data.avgPrice.toFixed(2)}<br/>
-                  占比: ${params.percent}%`
-        },
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        borderColor: '#333',
-        textStyle: {
-          color: '#fff'
-        }
-      },
-      legend: {
-        show: window.innerWidth > 1024,
-        orient: 'vertical',
-        right: '3%',
-        top: 'center',
-        textStyle: {
-          color: '#fff',
-          fontSize: window.innerWidth > 1366 ? 12 : 11
-        },
-        itemWidth: window.innerWidth > 1366 ? 25 : 22,
-        itemHeight: window.innerWidth > 1366 ? 14 : 12,
-        itemGap: window.innerWidth > 1366 ? 10 : 8,
-        formatter: (name) => {
-          const item = chartData.find(d => d.name === name)
-          if (item) {
-            return isValueMode
-              ? `${name}\n${item.count}件 ¥${item.totalValue.toFixed(0)}`
-              : `${name}\n${item.count}件`
-          }
-          return name
-        }
-      },
-      series: [
-        {
-          name: isValueMode ? '价格区间分布' : '数量区间分布',
-          type: 'pie',
-          radius: window.innerWidth > 1366 ? ['40%', '70%'] : window.innerWidth > 1024 ? ['38%', '68%'] : ['35%', '65%'],
-          center: window.innerWidth > 1366 ? ['40%', '50%'] : window.innerWidth > 1024 ? ['42%', '50%'] : ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 10,
-            borderColor: '#1a1a1a',
-            borderWidth: 2
-          },
-          label: {
-            show: true,
-            formatter: (params) => {
-              return isValueMode
-                ? `${params.name}\n${params.data.count}件\n¥${params.data.totalValue.toFixed(0)}`
-                : `${params.name}\n${params.data.count}件`
-            },
-            color: '#fff',
-            fontSize: 11
-          },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold'
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowOffsetX: 0,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
-          },
-          labelLine: {
-            show: true,
-            lineStyle: {
-              color: '#888'
-            }
-          },
-          data: chartData,
-          color: [
-            '#5470c6',
-            '#91cc75',
-            '#fac858',
-            '#ee6666',
-            '#73c0de',
-            '#3ba272',
-            '#fc8452',
-            '#9a60b4'
-          ]
-        }
-      ]
-    }
-
-    componentChart.setOption(option)
+    componentChart.setOption(buildPriceRangeOption(componentsData, 'buy_price', componentChartMode.value), true)
   }
 
   // 加载购入图表
   const loadBuyChart = async (buyData) => {
     await nextTick()
-    
     if (!buyChartRef.value) return
-
-    // 定义价格区间
-    const priceRanges = [
-      { name: '0-100', min: 0, max: 100, count: 0, totalValue: 0 },
-      { name: '101-500', min: 101, max: 500, count: 0, totalValue: 0 },
-      { name: '501-1000', min: 501, max: 1000, count: 0, totalValue: 0 },
-      { name: '1001-2000', min: 1001, max: 2000, count: 0, totalValue: 0 },
-      { name: '2001-5000', min: 2001, max: 5000, count: 0, totalValue: 0 },
-      { name: '5001-10000', min: 5001, max: 10000, count: 0, totalValue: 0 },
-      { name: '10001-20000', min: 10001, max: 20000, count: 0, totalValue: 0 },
-      { name: '20001+', min: 20001, max: Infinity, count: 0, totalValue: 0 }
-    ]
-
-    // 统计每个价格区间的数量和总价值
-    buyData.forEach(item => {
-      if (item.buy_price) {
-        const price = parseFloat(item.buy_price)
-        if (!isNaN(price)) {
-          for (let range of priceRanges) {
-            if (price >= range.min && price <= range.max) {
-              range.count++
-              range.totalValue += price
-              break
-            }
-          }
-        }
-      }
-    })
-
-    // 根据模式选择数据
-    const isValueMode = buyChartMode.value === 'value'
-    const chartData = priceRanges
-      .filter(range => range.count > 0)
-      .map(range => ({
-        name: `¥${range.name}`,
-        value: isValueMode ? range.totalValue : range.count,
-        count: range.count,
-        totalValue: range.totalValue,
-        avgPrice: range.totalValue / range.count
-      }))
-
-    // 初始化或更新图表
     if (!buyChart) {
-      buyChart = echarts.init(buyChartRef.value)
-      
-      // 添加点击事件
-      buyChart.on('click', (params) => {
-        if (params.componentType === 'series') {
-          selectedRange.value = params.name
-          filteredItems.value = filterBuyItemsByRange(params.name)
-          initDisplayedItems()
-          itemListVisible.value = true
-        }
-      })
+      buyChart = initPriceChart(buyChartRef.value, name => filterByRange(allBuyData.value, 'buy_price', name))
     }
-
-    const option = {
-      tooltip: {
-        trigger: 'item',
-        formatter: (params) => {
-          const data = params.data
-          return `${params.seriesName}<br/>
-                  ${params.name}<br/>
-                  件数: ${data.count} 件<br/>
-                  总价值: ¥${data.totalValue.toFixed(2)}<br/>
-                  平均价格: ¥${data.avgPrice.toFixed(2)}<br/>
-                  占比: ${params.percent}%`
-        },
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        borderColor: '#333',
-        textStyle: {
-          color: '#fff'
-        }
-      },
-      legend: {
-        show: window.innerWidth > 1024,
-        orient: 'vertical',
-        right: '3%',
-        top: 'center',
-        textStyle: {
-          color: '#fff',
-          fontSize: window.innerWidth > 1366 ? 12 : 11
-        },
-        itemWidth: window.innerWidth > 1366 ? 25 : 22,
-        itemHeight: window.innerWidth > 1366 ? 14 : 12,
-        itemGap: window.innerWidth > 1366 ? 10 : 8,
-        formatter: (name) => {
-          const item = chartData.find(d => d.name === name)
-          if (item) {
-            return isValueMode
-              ? `${name}\n${item.count}件 ¥${item.totalValue.toFixed(0)}`
-              : `${name}\n${item.count}件`
-          }
-          return name
-        }
-      },
-      series: [
-        {
-          name: isValueMode ? '价格区间分布' : '数量区间分布',
-          type: 'pie',
-          radius: window.innerWidth > 1366 ? ['40%', '70%'] : window.innerWidth > 1024 ? ['38%', '68%'] : ['35%', '65%'],
-          center: window.innerWidth > 1366 ? ['40%', '50%'] : window.innerWidth > 1024 ? ['42%', '50%'] : ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 10,
-            borderColor: '#1a1a1a',
-            borderWidth: 2
-          },
-          label: {
-            show: true,
-            formatter: (params) => {
-              return isValueMode
-                ? `${params.name}\n${params.data.count}件\n¥${params.data.totalValue.toFixed(0)}`
-                : `${params.name}\n${params.data.count}件`
-            },
-            color: '#fff',
-            fontSize: 11
-          },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold'
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowOffsetX: 0,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
-          },
-          labelLine: {
-            show: true,
-            lineStyle: {
-              color: '#888'
-            }
-          },
-          data: chartData,
-          color: [
-            '#5470c6',
-            '#91cc75',
-            '#fac858',
-            '#ee6666',
-            '#73c0de',
-            '#3ba272',
-            '#fc8452',
-            '#9a60b4'
-          ]
-        }
-      ]
-    }
-
-    buyChart.setOption(option)
+    buyChart.setOption(buildPriceRangeOption(buyData, 'buy_price', buyChartMode.value), true)
   }
 
   // 加载出售图表
   const loadSellChart = async (sellData) => {
     await nextTick()
-    
     if (!sellChartRef.value) return
-
-    // 定义价格区间
-    const priceRanges = [
-      { name: '0-100', min: 0, max: 100, count: 0, totalValue: 0 },
-      { name: '101-500', min: 101, max: 500, count: 0, totalValue: 0 },
-      { name: '501-1000', min: 501, max: 1000, count: 0, totalValue: 0 },
-      { name: '1001-2000', min: 1001, max: 2000, count: 0, totalValue: 0 },
-      { name: '2001-5000', min: 2001, max: 5000, count: 0, totalValue: 0 },
-      { name: '5001-10000', min: 5001, max: 10000, count: 0, totalValue: 0 },
-      { name: '10001-20000', min: 10001, max: 20000, count: 0, totalValue: 0 },
-      { name: '20001+', min: 20001, max: Infinity, count: 0, totalValue: 0 }
-    ]
-
-    // 统计每个价格区间的数量和总价值
-    sellData.forEach(item => {
-      if (item.sell_price) {
-        const price = parseFloat(item.sell_price)
-        if (!isNaN(price)) {
-          for (let range of priceRanges) {
-            if (price >= range.min && price <= range.max) {
-              range.count++
-              range.totalValue += price
-              break
-            }
-          }
-        }
-      }
-    })
-
-    // 根据模式选择数据
-    const isValueMode = sellChartMode.value === 'value'
-    const chartData = priceRanges
-      .filter(range => range.count > 0)
-      .map(range => ({
-        name: `¥${range.name}`,
-        value: isValueMode ? range.totalValue : range.count,
-        count: range.count,
-        totalValue: range.totalValue,
-        avgPrice: range.totalValue / range.count
-      }))
-
-    // 初始化或更新图表
     if (!sellChart) {
-      sellChart = echarts.init(sellChartRef.value)
-      
-      // 添加点击事件
-      sellChart.on('click', (params) => {
-        if (params.componentType === 'series') {
-          selectedRange.value = params.name
-          filteredItems.value = filterSellItemsByRange(params.name)
-          initDisplayedItems()
-          itemListVisible.value = true
-        }
-      })
+      sellChart = initPriceChart(sellChartRef.value, name => filterByRange(allSellData.value, 'sell_price', name))
     }
-
-    const option = {
-      tooltip: {
-        trigger: 'item',
-        formatter: (params) => {
-          const data = params.data
-          return `${params.seriesName}<br/>
-                  ${params.name}<br/>
-                  件数: ${data.count} 件<br/>
-                  总价值: ¥${data.totalValue.toFixed(2)}<br/>
-                  平均价格: ¥${data.avgPrice.toFixed(2)}<br/>
-                  占比: ${params.percent}%`
-        },
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        borderColor: '#333',
-        textStyle: {
-          color: '#fff'
-        }
-      },
-      legend: {
-        show: window.innerWidth > 1024,
-        orient: 'vertical',
-        right: '3%',
-        top: 'center',
-        textStyle: {
-          color: '#fff',
-          fontSize: window.innerWidth > 1366 ? 12 : 11
-        },
-        itemWidth: window.innerWidth > 1366 ? 25 : 22,
-        itemHeight: window.innerWidth > 1366 ? 14 : 12,
-        itemGap: window.innerWidth > 1366 ? 10 : 8,
-        formatter: (name) => {
-          const item = chartData.find(d => d.name === name)
-          if (item) {
-            return isValueMode
-              ? `${name}\n${item.count}件 ¥${item.totalValue.toFixed(0)}`
-              : `${name}\n${item.count}件`
-          }
-          return name
-        }
-      },
-      series: [
-        {
-          name: isValueMode ? '价格区间分布' : '数量区间分布',
-          type: 'pie',
-          radius: window.innerWidth > 1366 ? ['40%', '70%'] : window.innerWidth > 1024 ? ['38%', '68%'] : ['35%', '65%'],
-          center: window.innerWidth > 1366 ? ['40%', '50%'] : window.innerWidth > 1024 ? ['42%', '50%'] : ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 10,
-            borderColor: '#1a1a1a',
-            borderWidth: 2
-          },
-          label: {
-            show: true,
-            formatter: (params) => {
-              return isValueMode
-                ? `${params.name}\n${params.data.count}件\n¥${params.data.totalValue.toFixed(0)}`
-                : `${params.name}\n${params.data.count}件`
-            },
-            color: '#fff',
-            fontSize: 11
-          },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold'
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowOffsetX: 0,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
-          },
-          labelLine: {
-            show: true,
-            lineStyle: {
-              color: '#888'
-            }
-          },
-          data: chartData,
-          color: [
-            '#5470c6',
-            '#91cc75',
-            '#fac858',
-            '#ee6666',
-            '#73c0de',
-            '#3ba272',
-            '#fc8452',
-            '#9a60b4'
-          ]
-        }
-      ]
-    }
-
-    sellChart.setOption(option)
+    sellChart.setOption(buildPriceRangeOption(sellData, 'sell_price', sellChartMode.value), true)
   }
 
-  // 处理窗口大小变化
+  // 处理窗口大小变化（跨过 1024px 时重算饼图配置：标签显隐与半径依赖宽度）
+  let lastNarrow = window.innerWidth <= 1024
   const handleResize = () => {
+    const narrow = window.innerWidth <= 1024
+    if (narrow !== lastNarrow) {
+      lastNarrow = narrow
+      loadInventoryChart(allInventoryData.value)
+      loadComponentChart(allComponentsData.value)
+      loadBuyChart(allBuyData.value)
+      loadSellChart(allSellData.value)
+    }
     if (inventoryChart) {
       inventoryChart.resize()
     }
@@ -1604,6 +1052,10 @@ export function useHome() {
     componentChartStats,
     buyChartStats,
     sellChartStats,
+    analyticsInventory,
+    analyticsComponents,
+    analyticsBuy,
+    analyticsSell,
     handleDataSourceChange,
     handleInventorySteamIdChange,
     handleComponentSteamIdChange,

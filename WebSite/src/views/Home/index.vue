@@ -196,6 +196,14 @@
       </div>
     </div>
 
+    <!-- 投资组合分析 -->
+    <HomeAnalytics
+      :inventory="analyticsInventory"
+      :component-items="analyticsComponents"
+      :buy="analyticsBuy"
+      :sell="analyticsSell"
+    />
+
     <!-- 饰品列表弹窗 -->
     <el-dialog
       v-model="itemListVisible"
@@ -351,12 +359,14 @@
 import { useHome } from './useHome.js'
 import SteamDTMarketIndex from './steamDT/index.vue'
 import CSQAQMarketIndex from './CSQAQMarketIndex/index.vue'
+import HomeAnalytics from './Analytics/index.vue'
 
 export default {
   name: 'Home',
   components: {
     SteamDTMarketIndex,
-    CSQAQMarketIndex
+    CSQAQMarketIndex,
+    HomeAnalytics
   },
   setup() {
     return useHome()

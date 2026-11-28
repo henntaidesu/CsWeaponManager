@@ -1,38 +1,36 @@
+/* 展开/收起只改变侧边栏宽度：标题、图标、退出按钮在两种状态下位置相同，
+   文字部分由侧边栏 overflow 裁剪并淡出 */
 .sidebar-header {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   margin-bottom: 1.875rem;
-  padding-right: 0.5rem;
+  padding-left: 0.5rem;
   cursor: pointer;
   overflow: hidden;
 }
 
-.sidebar-header h1 {
-  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+.sidebar-title {
+  font-size: 1.125rem;
+  line-height: 2.1875rem;
+  margin: 0;
   white-space: nowrap;
+  color: var(--text-primary);
 }
 
-.collapsed-title {
-  font-size: clamp(1.125rem, 2vw, 1.5rem);
-  color: var(--text-primary);
-  margin: 0;
-  text-align: center;
-  width: 100%;
-  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+.title-rest {
+  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar.collapsed .title-rest {
+  opacity: 0;
 }
 
 /* 侧边栏收缩状态 */
 .sidebar.collapsed {
-  min-width: 4rem;
-  max-width: 4rem;
-  width: 4rem;
-}
-
-.sidebar.collapsed .sidebar-header {
-  justify-content: center;
+  min-width: var(--main-sidebar-collapsed-width);
+  max-width: var(--main-sidebar-collapsed-width);
+  width: var(--main-sidebar-collapsed-width);
 }
 
 /* 菜单项 */
@@ -46,25 +44,26 @@
   position: relative;
 }
 
-.sidebar.collapsed .menu-icon {
-  margin-right: 0.75rem;
-}
-
 .menu-text {
   white-space: nowrap;
   overflow: hidden;
   line-height: 2.1875rem;
   flex: 1;
   min-width: 0;
+  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* 菜单项基础样式 */
+.sidebar.collapsed .menu-text {
+  opacity: 0;
+}
+
+/* 菜单项基础样式（展开/收起相同，避免图标位移） */
 .sidebar li {
   cursor: pointer;
-  padding: 0.625rem 0.75rem !important;
+  padding: 0.625rem 0.5rem !important;
   display: flex;
   align-items: center;
-  height: 3.125rem;
+  height: var(--nav-item-height);
   box-sizing: border-box;
 }
 
@@ -83,18 +82,11 @@
   color: var(--text-secondary);
 }
 
-/* 收缩状态下的菜单项 - 保持相同高度和左对齐 */
-.sidebar.collapsed li {
-  padding: 0.625rem 0.5rem !important;
-  height: 3.125rem;
-}
-
 /* 过渡动画 */
 .sidebar {
   transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
               min-width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              padding 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+              max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
 }
 
@@ -111,21 +103,15 @@
 
 /* 侧边栏底部用户信息 */
 .sidebar-footer {
-  padding: 1rem;
+  padding: 0.75rem 0.25rem;
   border-top: 1px solid var(--border-default);
-  transition: padding 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.sidebar.collapsed .sidebar-footer {
-  padding: 0.75rem 0.5rem;
 }
 
 .user-info {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 0.5rem;
-  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .username {
@@ -133,31 +119,15 @@
   font-size: 0.875rem;
   font-weight: 500;
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.logout-btn {
-  padding: 0.375rem 0.75rem;
-  background-color: var(--accent-red-light);
-  color: var(--text-primary);
-  border: none;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  cursor: pointer;
-  transition: background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.logout-btn:hover {
-  background-color: #f54545;
-  transform: translateY(-1px);
-}
-
-.logout-btn:active {
-  transform: translateY(0);
+.sidebar.collapsed .username {
+  opacity: 0;
 }
 
 .logout-btn-icon {
@@ -173,7 +143,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto;
+  flex-shrink: 0;
   position: relative;
   transition: background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1),
               transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
@@ -210,42 +180,13 @@
     margin-right: 0.625rem;
   }
 
-  .sidebar.collapsed .menu-icon {
-    width: 2.03125rem;
-    height: 2.03125rem;
-    margin-right: 0.625rem;
-  }
-
   .menu-text {
     font-size: 0.9rem;
     line-height: 2.03125rem;
   }
 
-  .sidebar li {
-    height: 2.875rem;
-    padding: 0.625rem 0.75rem !important;
-  }
-
-  .sidebar.collapsed li {
-    height: 2.875rem;
-    padding: 0.625rem 0.5rem !important;
-  }
-
-  .sidebar-header h1 {
-    font-size: 1.25rem;
-  }
-
-  .collapsed-title {
-    font-size: 1.25rem;
-  }
-
   .username {
     font-size: 0.8125rem;
-  }
-
-  .logout-btn {
-    padding: 0.3125rem 0.625rem;
-    font-size: 0.6875rem;
   }
 }
 
@@ -257,33 +198,13 @@
     margin-right: 0.5rem;
   }
 
-  .sidebar.collapsed .menu-icon {
-    width: 1.875rem;
-    height: 1.875rem;
-    margin-right: 0.5rem;
-  }
-
   .menu-text {
     font-size: 0.875rem;
     line-height: 1.875rem;
   }
 
   .sidebar li {
-    height: 2.625rem;
-    padding: 0.5625rem 0.625rem !important;
-  }
-
-  .sidebar.collapsed li {
-    height: 2.625rem;
     padding: 0.5625rem 0.5rem !important;
-  }
-
-  .sidebar-header h1 {
-    font-size: 1.125rem;
-  }
-
-  .collapsed-title {
-    font-size: 1.125rem;
   }
 
   .username {
@@ -294,12 +215,6 @@
 /* 移动端适配 */
 @media (max-width: 768px) {
   .menu-icon {
-    width: 1.5625rem;
-    height: 1.5625rem;
-    margin-right: 0.5rem;
-  }
-
-  .sidebar.collapsed .menu-icon {
     width: 1.5625rem;
     height: 1.5625rem;
     margin-right: 0.5rem;
@@ -320,10 +235,11 @@
     padding: 0.625rem 0.375rem !important;
   }
 
+  /* 移动端一级导航是顶部横条，收起时也保持整行宽度 */
   .sidebar.collapsed {
-    min-width: 3rem;
-    max-width: 3rem;
-    width: 3rem;
+    min-width: unset;
+    max-width: none;
+    width: 100%;
   }
 }
 
