@@ -329,6 +329,8 @@ export const API_CONFIG = {
     C5GAME_LOGIN_SEND_CODE: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/sendCode',
     C5GAME_LOGIN_VERIFY_CAPTCHA: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/verifyCaptcha',
     C5GAME_LOGIN_SUBMIT: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/login',
+    C5GAME_LOGIN_PWD_PREPARE: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/pwdPrepare',
+    C5GAME_LOGIN_PWD_SUBMIT: '/spiderApiV2/src/web_site/c5game/units/settings/data_source/phone_login/pwdLogin',
 
     // C5 GAME 在售管理（V2 API）
     C5GAME_SELL_LIST: '/spiderApiV2/src/web_site/c5game/units/on_sale/getSellList',
@@ -495,6 +497,10 @@ export const API_CONFIG = {
 
     GET_APP_TOKEN_CLEAR_BUFF_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/clear_data',  // 清除BUFF数据
 
+    BUFF_LOGIN_CONFIG: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/login/config',  // BUFF手机号登录：initSdk+是否需要人机验证
+    BUFF_LOGIN_SEND_CODE: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/login/send_code',  // BUFF手机号登录：发短信
+    BUFF_LOGIN: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/login/login',  // BUFF手机号登录：验证码登录
+
     GET_APP_TOKEN_START_YYYP: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/start_proxy',  // 启动悠悠有品代理
 
     GET_APP_TOKEN_STOP_YYYP: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/stop_proxy',  // 停止悠悠有品代理
@@ -502,6 +508,9 @@ export const API_CONFIG = {
     GET_APP_TOKEN_GET_YYYP_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/get_data',  // 获取悠悠有品数据
 
     GET_APP_TOKEN_CLEAR_YYYP_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/clear_data',  // 清除悠悠有品数据
+    YYYP_LOGIN_CONFIG: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/login/config',  // 悠悠手机号登录：设备标识+设备注册
+    YYYP_LOGIN_SEND_CODE: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/login/send_code',  // 悠悠手机号登录：发短信（含腾讯验证码转发）
+    YYYP_LOGIN: '/spiderApiV2/src/get_app_token/units/settings/data_source/yyyp/login/login',  // 悠悠手机号登录：验证码登录
 
     GET_APP_TOKEN_START_PERFECTWORLD: '/spiderApiV2/src/get_app_token/units/settings/data_source/perfectworld/start_proxy',  // 启动完美世界APP代理
 
@@ -518,6 +527,10 @@ export const API_CONFIG = {
     GET_APP_TOKEN_GET_CSFLOAT_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/get_data',  // 获取CsFloat数据
 
     GET_APP_TOKEN_CLEAR_CSFLOAT_DATA: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/clear_data',  // 清除CsFloat数据
+    CSFLOAT_STEAM_LOGIN_ACCOUNTS: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/steam_login/accounts',  // CsFloat Steam登录：已有Steam账号列表
+    CSFLOAT_STEAM_LOGIN_ACCOUNT: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/steam_login/account',  // CsFloat Steam登录：用已有Steam账号登录
+    CSFLOAT_STEAM_LOGIN_QR_GENERATE: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/steam_login/qr/generate',  // CsFloat Steam登录：生成扫码二维码
+    CSFLOAT_STEAM_LOGIN_QR_POLL: '/spiderApiV2/src/get_app_token/units/settings/data_source/csfloat/steam_login/qr/poll',  // CsFloat Steam登录：轮询扫码
 
     GET_APP_TOKEN_START_C5GAME: '/spiderApiV2/src/get_app_token/units/settings/data_source/c5game/start_proxy',  // 启动C5 GAME代理
 
@@ -1275,6 +1288,10 @@ export const apiUrls = {
 
   getAppTokenClearBuffData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_CLEAR_BUFF_DATA),
 
+  buffLoginConfig: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.BUFF_LOGIN_CONFIG),
+  buffLoginSendCode: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.BUFF_LOGIN_SEND_CODE),
+  buffLogin: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.BUFF_LOGIN),
+
   getAppTokenStartYyyp: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_START_YYYP),
 
   getAppTokenStopYyyp: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_STOP_YYYP),
@@ -1282,6 +1299,9 @@ export const apiUrls = {
   getAppTokenGetYyypData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_GET_YYYP_DATA),
 
   getAppTokenClearYyypData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_CLEAR_YYYP_DATA),
+  yyypLoginConfig: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.YYYP_LOGIN_CONFIG),
+  yyypLoginSendCode: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.YYYP_LOGIN_SEND_CODE),
+  yyypLogin: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.YYYP_LOGIN),
 
   getAppTokenStartPerfectWorld: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_START_PERFECTWORLD),
 
@@ -1298,6 +1318,10 @@ export const apiUrls = {
   getAppTokenGetCsfloatData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_GET_CSFLOAT_DATA),
 
   getAppTokenClearCsfloatData: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_CLEAR_CSFLOAT_DATA),
+  csfloatSteamLoginAccounts: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_STEAM_LOGIN_ACCOUNTS),
+  csfloatSteamLoginAccount: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_STEAM_LOGIN_ACCOUNT),
+  csfloatSteamLoginQrGenerate: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_STEAM_LOGIN_QR_GENERATE),
+  csfloatSteamLoginQrPoll: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.CSFLOAT_STEAM_LOGIN_QR_POLL),
 
   getAppTokenStartC5Game: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_START_C5GAME),
 
@@ -1330,6 +1354,8 @@ export const apiUrls = {
   c5gameLoginSendCode: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_SEND_CODE),
   c5gameLoginVerifyCaptcha: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_VERIFY_CAPTCHA),
   c5gameLoginSubmit: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_SUBMIT),
+  c5gameLoginPwdPrepare: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_PWD_PREPARE),
+  c5gameLoginPwdSubmit: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_LOGIN_PWD_SUBMIT),
 
   c5gameSellList: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_SELL_LIST),
   c5gameChangePrice: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.C5GAME_CHANGE_PRICE),

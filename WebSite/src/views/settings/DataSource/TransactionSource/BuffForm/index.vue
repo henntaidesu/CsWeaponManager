@@ -1,17 +1,21 @@
 <template>
   <div class="buff-form">
     <el-form-item>
-      <el-button 
-        type="success" 
-        @click="startBuffTokenCollection" 
-        :loading="buffTokenLoading"
-        :disabled="buffTokenStatus === 'success'"
-        style="width: 100%;"
-      >
-        <el-icon style="margin-right: 5px;"><Grid /></el-icon>
-        {{ buffTokenLoading ? '正在获取令牌...' : buffTokenStatus === 'success' ? '✓ 令牌已获取' : (isEditMode ? '重新获取BUFF令牌' : '一键获取BUFF令牌') }}
-      </el-button>
-      <div v-if="buffTokenStatus === 'waiting'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
+      <div style="display: flex; gap: 12px; width: 100%;">
+        <el-button
+          type="success"
+          @click="startBuffTokenCollection"
+          :loading="buffTokenLoading"
+          :disabled="buffTokenStatus === 'success'"
+          style="flex: 1; margin-left: 0;"
+        >
+          {{ buffTokenLoading ? '正在获取令牌...' : buffTokenStatus === 'success' ? '✓ 令牌已获取' : '获取令牌' }}
+        </el-button>
+        <el-button type="primary" plain @click="phoneLoginVisible = true" style="flex: 1; margin-left: 0;">
+          手机登录
+        </el-button>
+      </div>
+      <div v-if="buffTokenStatus === 'waiting'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
         <div style="color: var(--accent-orange); font-weight: 500; margin-bottom: 5px;">
           <el-icon><Loading /></el-icon> 等待手机APP访问...
         </div>
@@ -21,12 +25,14 @@
           3. 系统将自动获取令牌
         </div>
       </div>
-      <div v-if="buffTokenStatus === 'success'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
+      <div v-if="buffTokenStatus === 'success'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
         <div style="color: var(--accent-green); font-weight: 500;">
           <el-icon><CircleCheck /></el-icon> 令牌获取成功!
         </div>
       </div>
     </el-form-item>
+
+    <BuffPhoneLoginDialog v-model="phoneLoginVisible" :device="phoneLoginDevice" @success="onPhoneLoginSuccess" />
     
     <!-- 基础配置 -->
     <el-collapse v-model="basicCollapse" style="margin-bottom: 20px;">
@@ -161,12 +167,13 @@
 
 <script>
 import useBuffForm from './useBuffForm.js'
-import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
+import BuffPhoneLoginDialog from './BuffPhoneLoginDialog.vue'
+import { Loading, CircleCheck } from '@element-plus/icons-vue'
 
 export default {
   name: 'BuffForm',
   components: {
-    Grid,
+    BuffPhoneLoginDialog,
     Loading,
     CircleCheck
   },

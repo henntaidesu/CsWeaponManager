@@ -1,17 +1,21 @@
 <template>
   <div class="c5game-form">
     <el-form-item>
-      <el-button 
-        type="success" 
-        @click="startC5GameTokenCollection" 
-        :loading="c5gameTokenLoading"
-        :disabled="c5gameTokenStatus === 'success'"
-        style="width: 100%;"
-      >
-        <el-icon style="margin-right: 5px;"><Grid /></el-icon>
-        {{ c5gameTokenLoading ? '正在获取令牌...' : c5gameTokenStatus === 'success' ? '✓ 令牌已获取' : (isEditMode ? '重新获取C5 GAME令牌' : '一键获取C5 GAME令牌') }}
-      </el-button>
-      <div v-if="c5gameTokenStatus === 'waiting'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
+      <div style="display: flex; gap: 12px; width: 100%;">
+        <el-button
+          type="success"
+          @click="startC5GameTokenCollection"
+          :loading="c5gameTokenLoading"
+          :disabled="c5gameTokenStatus === 'success'"
+          style="flex: 1; margin-left: 0;"
+        >
+          {{ c5gameTokenLoading ? '正在获取令牌...' : c5gameTokenStatus === 'success' ? '✓ 令牌已获取' : '获取令牌' }}
+        </el-button>
+        <el-button type="primary" plain @click="openPhoneLogin" style="flex: 1; margin-left: 0;">
+          手机登录
+        </el-button>
+      </div>
+      <div v-if="c5gameTokenStatus === 'waiting'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
         <div style="color: var(--accent-orange); font-weight: 500; margin-bottom: 5px;">
           <el-icon><Loading /></el-icon> 等待手机APP访问...
         </div>
@@ -21,20 +25,14 @@
           3. 系统将自动获取令牌
         </div>
       </div>
-      <div v-if="c5gameTokenStatus === 'success'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
+      <div v-if="c5gameTokenStatus === 'success'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
         <div style="color: var(--accent-green); font-weight: 500;">
           <el-icon><CircleCheck /></el-icon> 令牌获取成功!
         </div>
       </div>
     </el-form-item>
 
-    <el-form-item>
-      <el-button type="primary" plain @click="openPhoneLogin" style="width: 100%;">
-        手机号登录（免抓包）
-      </el-button>
-    </el-form-item>
-
-    <C5PhoneLoginDialog v-model="phoneLoginVisible" @success="onPhoneLoginSuccess" />
+    <C5PhoneLoginDialog v-model="phoneLoginVisible" :device="phoneLoginDevice" @success="onPhoneLoginSuccess" />
 
     <el-form-item label="自动登录">
       <el-switch
@@ -151,15 +149,15 @@
 </template>
 
 <script>
-import { computed, ref } from 'vue'
+import { computed, ref, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
 import useC5GameForm from './useC5GameForm.js'
-import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
+import { Loading, CircleCheck } from '@element-plus/icons-vue'
 import C5PhoneLoginDialog from './C5PhoneLoginDialog.vue'
 
 export default {
   name: 'C5GameForm',
   components: {
-    Grid,
     Loading,
     CircleCheck,
     C5PhoneLoginDialog
@@ -184,11 +182,34 @@ export default {
 
     // 手机号验证码登录（免抓包）：登录成功后把返回的令牌/设备信息填进表单并触发保存
     const phoneLoginVisible = ref(false)
+    // 复用表单里已有的设备参数登录：令牌与设备身份一致，C5 才不会把请求当成「虚拟设备」
+    const phoneLoginDevice = computed(() => ({
+      x_device_id: props.form.c5gameDeviceId,
+      rdi: props.form.c5gameRdi,
+      x_ua: props.form.c5gameXUa,
+      x_device_model: props.form.c5gameDeviceModel,
+      x_device_os: props.form.c5gameDeviceOs,
+      user_agent: props.form.c5gameUserAgent,
+      x_app_version_code: props.form.c5gameAppVersionCode,
+      x_app_channel: props.form.c5gameAppChannel,
+      x_source: props.form.c5gameSource,
+      accept_language: props.form.c5gameAcceptLanguage
+    }))
     const openPhoneLogin = () => { phoneLoginVisible.value = true }
-    const onPhoneLoginSuccess = (data) => {
+    const onPhoneLoginSuccess = async (data) => {
+      const steamID = data.steamid || data.steamID || props.form.steamID
+      // 账号密码登录：把账号密码存进「自动登录」字段；验证码登录不带这两项，保持原有设置不动
+      const autoLogin = data.login_username && data.login_password
+        ? {
+            c5gameAutoLogin: true,
+            c5gameAutoLoginUsername: data.login_username,
+            c5gameAutoLoginPassword: data.login_password
+          }
+        : {}
       emit('update:form', {
         ...props.form,
-        steamID: data.steamid || data.steamID || props.form.steamID,
+        ...autoLogin,
+        steamID,
         c5gameAccessToken: data.x_access_token,
         c5gameDeviceId: data.x_device_id,
         c5gameDeviceModel: data.x_device_model,
@@ -205,6 +226,14 @@ export default {
         c5gameContentType: data.content_type,
         c5gameAcceptEncoding: data.accept_encoding
       })
+      if (!steamID) {
+        // 没取到绑定的 SteamID：保存校验必然失败，提前说清楚，令牌已填入，补上 SteamID 后手动保存即可
+        ElMessage.warning('登录成功，但未获取到绑定的 SteamID，请手动填写 SteamID 后点保存')
+        return
+      }
+      // 等父组件把表单值落到 editForm 之后再触发保存，保存结果由保存流程自己提示
+      await nextTick()
+      ElMessage.info('登录成功，正在自动保存…')
       emit('token-success')
     }
 
@@ -232,6 +261,7 @@ export default {
     return {
       ...c5FormState,
       phoneLoginVisible,
+      phoneLoginDevice,
       openPhoneLogin,
       onPhoneLoginSuccess,
       autoLoginEnabled,

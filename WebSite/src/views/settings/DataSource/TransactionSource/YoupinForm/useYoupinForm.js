@@ -1,4 +1,4 @@
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
 import axios from 'axios'
@@ -21,6 +21,46 @@ export default function useYoupinForm(props, { emit }) {
     // 更新代理地址
     const updateProxyAddress = (address) => {
       emit('update:proxyAddress', address)
+    }
+
+    // 抓包与手机号登录得到的数据同形，统一填进表单
+    const applyTokenData = (data) => {
+      updateForm({
+        sessionid: data.Sessionid,
+        token: data.authorization,
+        deviceName: `${data.device_manu} ${data.device_model}`,
+        appVersion: data.app_version,
+        appType: data.apptype,
+        userId: data.userId,
+        steamId: data.steamId,
+        devicetoken: data.devicetoken,
+        deviceid: data.deviceid,
+        deviceuk: data.deviceuk,
+        uk: data.uk,
+        sk: data.sk,
+        deviceInfo: data.device_info,
+        phone: data.phone || props.form.phone
+      })
+    }
+
+    // 手机号 + 短信验证码登录（免抓包）：沿用表单里已有的设备身份
+    const phoneLoginVisible = ref(false)
+    const phoneLoginExisting = computed(() => ({
+      deviceid: props.form.deviceid,
+      deviceInfo: props.form.deviceInfo,
+      deviceName: props.form.deviceName,
+      uk: props.form.uk,
+      deviceuk: props.form.deviceuk,
+      appVersion: props.form.appVersion,
+      appType: props.form.appType
+    }))
+    const openPhoneLogin = () => { phoneLoginVisible.value = true }
+    const onPhoneLoginSuccess = async (data) => {
+      applyTokenData(data)
+      yyypTokenStatus.value = 'success'
+      // 等父组件把表单值落下之后再触发保存
+      await nextTick()
+      emit('token-success')
     }
 
     // 开始悠悠有品令牌收集
@@ -71,22 +111,7 @@ export default function useYoupinForm(props, { emit }) {
           if (response.data.code === 200) {
             const data = response.data.data
             
-            updateForm({
-              sessionid: data.Sessionid,
-              token: data.authorization,
-              deviceName: `${data.device_manu} ${data.device_model}`,
-              appVersion: data.app_version,
-              appType: data.apptype,
-              userId: data.userId,
-              steamId: data.steamId,
-              devicetoken: data.devicetoken,
-              deviceid: data.deviceid,
-              deviceuk: data.deviceuk,
-              uk: data.uk,
-              sk: data.sk,
-              deviceInfo: data.device_info,
-              phone: data.phone || props.form.phone
-            })
+            applyTokenData(data)
             
             ElMessage.success('悠悠有品 Token 获取成功!')
             yyypTokenStatus.value = 'success'
@@ -148,6 +173,10 @@ export default function useYoupinForm(props, { emit }) {
       deviceCollapse,
       advancedCollapse,
       startYyypTokenCollection,
+      phoneLoginVisible,
+      phoneLoginExisting,
+      openPhoneLogin,
+      onPhoneLoginSuccess,
       cleanup
     }
   }

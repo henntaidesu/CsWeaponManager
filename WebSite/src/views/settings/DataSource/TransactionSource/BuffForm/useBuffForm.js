@@ -1,4 +1,4 @@
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
 import axios from 'axios'
@@ -15,9 +15,84 @@ export default function useBuffForm(props, { emit }) {
     const displayCollapse = ref([])
     const localeCollapse = ref([])
 
+    // 手机号登录对话框
+    const phoneLoginVisible = ref(false)
+
     // 更新表单数据
     const updateForm = (updates) => {
       emit('update:form', { ...props.form, ...updates })
+    }
+
+    // 把后端返回的 snake_case 令牌数据写进表单字段（抓包轮询与手机登录共用）
+    const applyBuffData = (data) => {
+      updateForm({
+        cookie: data.cookie,
+        steamID: data.steamid || data.steamID,
+        buffAppVersion: data.app_version,
+        buffAppVersionCode: data.app_version_code,
+        buffChannel: data.channel,
+        buffUserAgent: data.user_agent,
+        buffDeviceId: data.device_id,
+        buffDeviceIdWeak: data.device_id_weak,
+        buffDevicename: data.devicename,
+        buffBrand: data.brand,
+        buffManufacturer: data.manufacturer,
+        buffModel: data.model,
+        buffProduct: data.product,
+        buffBuildFingerprint: data.build_fingerprint,
+        buffSeed: data.seed,
+        buffSystemType: data.system_type,
+        buffSystemVersion: data.system_version,
+        buffRom: data.rom,
+        buffRomId: data.rom_id,
+        buffResolution: data.resolution,
+        buffScreenDensity: data.screen_density,
+        buffScreenSize: data.screen_size,
+        buffNetwork: data.network,
+        buffTimestamp: data.timestamp,
+        buffTimezone: data.timezone,
+        buffTimezoneOffset: data.timezone_offset,
+        buffTimezoneOffsetDst: data.timezone_offset_dst,
+        buffLocale: data.locale,
+        buffLocaleSupported: data.locale_supported
+      })
+    }
+
+    // 编辑已有数据源时，把表单里现有的设备信息（snake_case）传给登录弹窗复用
+    const phoneLoginDevice = computed(() => ({
+      app_version: props.form.buffAppVersion,
+      app_version_code: props.form.buffAppVersionCode,
+      brand: props.form.buffBrand,
+      build_fingerprint: props.form.buffBuildFingerprint,
+      channel: props.form.buffChannel,
+      device_id: props.form.buffDeviceId,
+      device_id_weak: props.form.buffDeviceIdWeak,
+      manufacturer: props.form.buffManufacturer,
+      model: props.form.buffModel,
+      network: props.form.buffNetwork,
+      product: props.form.buffProduct,
+      resolution: props.form.buffResolution,
+      rom: props.form.buffRom,
+      rom_id: props.form.buffRomId,
+      screen_density: props.form.buffScreenDensity,
+      screen_size: props.form.buffScreenSize,
+      seed: props.form.buffSeed,
+      system_type: props.form.buffSystemType,
+      system_version: props.form.buffSystemVersion,
+      timezone: props.form.buffTimezone,
+      timezone_offset: props.form.buffTimezoneOffset,
+      timezone_offset_dst: props.form.buffTimezoneOffsetDst,
+      user_agent: props.form.buffUserAgent,
+      locale: props.form.buffLocale,
+      locale_supported: props.form.buffLocaleSupported,
+      devicename: props.form.buffDevicename
+    }))
+
+    // 手机登录成功：填表并触发自动保存
+    const onPhoneLoginSuccess = (data) => {
+      applyBuffData(data)
+      buffTokenStatus.value = 'success'
+      emit('token-success')
     }
 
     // 更新代理地址
@@ -73,38 +148,8 @@ export default function useBuffForm(props, { emit }) {
           if (response.data.code === 200) {
             const data = response.data.data
 
-            updateForm({
-              cookie: data.cookie,
-              steamID: data.steamid,  // 后端返回的是 steamid (全小写)
-              buffAppVersion: data.app_version,  // 后端返回的是 app_version (下划线)
-              buffAppVersionCode: data.app_version_code,
-              buffChannel: data.channel,
-              buffUserAgent: data.user_agent,
-              buffDeviceId: data.device_id,
-              buffDeviceIdWeak: data.device_id_weak,
-              buffDevicename: data.devicename,
-              buffBrand: data.brand,
-              buffManufacturer: data.manufacturer,
-              buffModel: data.model,
-              buffProduct: data.product,
-              buffBuildFingerprint: data.build_fingerprint,
-              buffSeed: data.seed,
-              buffSystemType: data.system_type,
-              buffSystemVersion: data.system_version,
-              buffRom: data.rom,
-              buffRomId: data.rom_id,
-              buffResolution: data.resolution,
-              buffScreenDensity: data.screen_density,
-              buffScreenSize: data.screen_size,
-              buffNetwork: data.network,
-              buffTimestamp: data.timestamp,
-              buffTimezone: data.timezone,
-              buffTimezoneOffset: data.timezone_offset,
-              buffTimezoneOffsetDst: data.timezone_offset_dst,
-              buffLocale: data.locale,
-              buffLocaleSupported: data.locale_supported
-            })
-            
+            applyBuffData(data)
+
             ElMessage.success('BUFF Token 获取成功!')
             buffTokenStatus.value = 'success'
             buffTokenLoading.value = false
@@ -167,6 +212,9 @@ export default function useBuffForm(props, { emit }) {
       displayCollapse,
       localeCollapse,
       startBuffTokenCollection,
-      cleanup
+      cleanup,
+      phoneLoginVisible,
+      phoneLoginDevice,
+      onPhoneLoginSuccess
     }
   }

@@ -1,54 +1,21 @@
 <template>
   <div class="igxe-form">
-    <!-- 手机号 + 短信验证码登录 -->
-    <el-form-item label="手机号">
-      <div class="phone-login-row">
-        <el-input
-          v-model="loginPhone"
-          maxlength="11"
-          placeholder="IGXE 绑定的手机号"
-          :disabled="loginStatus === 'success'"
-        />
-        <el-button
-          :loading="sendingCode"
-          :disabled="codeCountdown > 0 || loginStatus === 'success'"
-          @click="sendLoginCode"
-        >
-          {{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '获取验证码' }}
-        </el-button>
-      </div>
-    </el-form-item>
-    <el-form-item label="验证码">
-      <div class="phone-login-row">
-        <el-input
-          v-model="loginCode"
-          maxlength="6"
-          placeholder="短信验证码"
-          :disabled="loginStatus === 'success'"
-          @keyup.enter="loginWithCode"
-        />
+    <el-form-item>
+      <div style="display: flex; gap: 12px; width: 100%;">
         <el-button
           type="success"
-          :loading="loggingIn"
-          :disabled="loginStatus === 'success'"
-          @click="loginWithCode"
+          @click="startIgxeTokenCollection"
+          :loading="igxeTokenLoading"
+          :disabled="igxeTokenStatus === 'success'"
+          style="flex: 1; margin-left: 0;"
         >
-          {{ loginStatus === 'success' ? '✓ 已登录' : '登录' }}
+          {{ igxeTokenLoading ? '正在获取令牌...' : igxeTokenStatus === 'success' ? '✓ 令牌已获取' : '获取令牌' }}
+        </el-button>
+        <el-button type="primary" plain @click="phoneLoginVisible = true" style="flex: 1; margin-left: 0;">
+          手机登录
         </el-button>
       </div>
-    </el-form-item>
-
-    <el-form-item>
-      <el-button
-        @click="startIgxeTokenCollection"
-        :loading="igxeTokenLoading"
-        :disabled="igxeTokenStatus === 'success' || loginStatus === 'success'"
-        style="width: 100%;"
-      >
-        <el-icon style="margin-right: 5px;"><Grid /></el-icon>
-        {{ igxeTokenLoading ? '正在获取令牌...' : igxeTokenStatus === 'success' ? '✓ 令牌已获取' : '抓包获取令牌（备用）' }}
-      </el-button>
-      <div v-if="igxeTokenStatus === 'waiting'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
+      <div v-if="igxeTokenStatus === 'waiting'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
         <div style="color: var(--accent-orange); font-weight: 500; margin-bottom: 5px;">
           <el-icon><Loading /></el-icon> 等待手机APP访问...
         </div>
@@ -58,12 +25,19 @@
           3. 系统将自动获取令牌
         </div>
       </div>
-      <div v-if="igxeTokenStatus === 'success'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
+      <div v-if="igxeTokenStatus === 'success'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
         <div style="color: var(--accent-green); font-weight: 500;">
           <el-icon><CircleCheck /></el-icon> 令牌获取成功!
         </div>
       </div>
     </el-form-item>
+
+    <IGXEPhoneLoginDialog
+      v-model="phoneLoginVisible"
+      :device-info="form.igxeDeviceInfo || ''"
+      :user-agent="form.igxeUserAgent || ''"
+      @success="onPhoneLoginSuccess"
+    />
 
     <!-- 基础配置 -->
     <el-collapse v-model="basicCollapse" style="margin-bottom: 20px;">
@@ -114,14 +88,15 @@
 
 <script>
 import useIGXEForm from './useIGXEForm.js'
-import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
+import { Loading, CircleCheck } from '@element-plus/icons-vue'
+import IGXEPhoneLoginDialog from './IGXEPhoneLoginDialog.vue'
 
 export default {
   name: 'IGXEForm',
   components: {
-    Grid,
     Loading,
-    CircleCheck
+    CircleCheck,
+    IGXEPhoneLoginDialog
   },
   props: {
     form: {

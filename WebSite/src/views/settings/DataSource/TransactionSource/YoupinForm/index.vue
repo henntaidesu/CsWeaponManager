@@ -1,18 +1,22 @@
 <template>
   <div class="youpin-form">
-    <!-- 扫码登录（默认且唯一方式） -->
+    <!-- 抓包获取令牌 / 手机号登录 -->
     <el-form-item>
-      <el-button
-        type="success"
-        @click="startYyypTokenCollection"
-        :loading="yyypTokenLoading"
-        :disabled="yyypTokenStatus === 'success'"
-        style="width: 100%;"
-      >
-        <el-icon style="margin-right: 5px;"><Grid /></el-icon>
-        {{ yyypTokenLoading ? '正在获取令牌...' : yyypTokenStatus === 'success' ? '✓ 令牌已获取' : (isEditMode ? '重新获取悠悠有品令牌' : '一键获取悠悠有品令牌') }}
-      </el-button>
-      <div v-if="yyypTokenStatus === 'waiting'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
+      <div style="display: flex; gap: 12px; width: 100%;">
+        <el-button
+          type="success"
+          @click="startYyypTokenCollection"
+          :loading="yyypTokenLoading"
+          :disabled="yyypTokenStatus === 'success'"
+          style="flex: 1; margin-left: 0;"
+        >
+          {{ yyypTokenLoading ? '正在获取令牌...' : yyypTokenStatus === 'success' ? '✓ 令牌已获取' : '获取令牌' }}
+        </el-button>
+        <el-button type="primary" plain @click="openPhoneLogin" style="flex: 1; margin-left: 0;">
+          手机登录
+        </el-button>
+      </div>
+      <div v-if="yyypTokenStatus === 'waiting'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-orange);">
         <div style="color: var(--accent-orange); font-weight: 500; margin-bottom: 5px;">
           <el-icon><Loading /></el-icon> 等待手机APP访问...
         </div>
@@ -24,13 +28,15 @@
           5. 加载完成后系统页面会有提示
         </div>
       </div>
-      <div v-if="yyypTokenStatus === 'success'" style="margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
+      <div v-if="yyypTokenStatus === 'success'" style="width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid var(--accent-green);">
         <div style="color: var(--accent-green); font-weight: 500;">
           <el-icon><CircleCheck /></el-icon> 令牌获取成功!
         </div>
       </div>
     </el-form-item>
-    
+
+    <YoupinPhoneLoginDialog v-model="phoneLoginVisible" :existing="phoneLoginExisting" @success="onPhoneLoginSuccess" />
+
     <!-- 基础配置 -->
     <el-collapse v-model="basicCollapse" style="margin-bottom: 20px;">
       <el-collapse-item title="基础配置" name="basic">
@@ -126,14 +132,15 @@
 
 <script>
 import useYoupinForm from './useYoupinForm.js'
-import { Grid, Loading, CircleCheck } from '@element-plus/icons-vue'
+import { Loading, CircleCheck } from '@element-plus/icons-vue'
+import YoupinPhoneLoginDialog from './YoupinPhoneLoginDialog.vue'
 
 export default {
   name: 'YoupinForm',
   components: {
-    Grid,
     Loading,
-    CircleCheck
+    CircleCheck,
+    YoupinPhoneLoginDialog
   },
   props: {
     form: {

@@ -1,9 +1,0 @@
-.phone-login-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-}
-
-.phone-login-row .el-input {
-  flex: 1;
-}
