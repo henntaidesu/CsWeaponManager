@@ -30,6 +30,22 @@ if %errorlevel% neq 0 (
 del %TEMP_PS% >nul 2>&1
 
 :: Activate conda environment
+:: locate conda activate.bat (no need for conda init)
+set "CONDA_ACT="
+for /f "delims=" %%i in ('where conda 2^>nul') do (
+    if not defined CONDA_ACT if exist "%%~dpiactivate.bat" set "CONDA_ACT=%%~dpiactivate.bat"
+)
+if not defined CONDA_ACT (
+    for %%d in ("%USERPROFILE%\miniconda3" "%USERPROFILE%\anaconda3" "%LOCALAPPDATA%\miniconda3" "%LOCALAPPDATA%\anaconda3" "C:\ProgramData\miniconda3" "C:\ProgramData\anaconda3") do (
+        if not defined CONDA_ACT if exist "%%~d\condabin\activate.bat" set "CONDA_ACT=%%~d\condabin\activate.bat"
+    )
+)
+if not defined CONDA_ACT (
+    echo Error: conda not found
+    pause
+    exit /b 1
+)
+call "%CONDA_ACT%"
 call conda activate CSWM
 if %errorlevel% neq 0 (
     echo Error: Failed to activate conda environment CSWM

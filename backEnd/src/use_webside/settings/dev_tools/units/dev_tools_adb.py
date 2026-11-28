@@ -23,6 +23,14 @@ def is_shell_command_allowed(command):
     return isinstance(command, str) and command.strip() in SHELL_COMMAND_WHITELIST
 
 
+def _require_cert_pem(data):
+    """从请求里取要安装/校验的 CA 证书内容（PEM）。调用方负责提供，这里不再内置任何固定证书。"""
+    cert_pem = (data or {}).get('cert_pem')
+    if not isinstance(cert_pem, str) or 'BEGIN CERTIFICATE' not in cert_pem:
+        return None
+    return cert_pem
+
+
 def validate_adb_address(address):
     """
     校验 connect 的目标地址：host[:port]，host 只能是 localhost / 127.x / 私有网段 IPv4，端口为 1-65535 的数字。
@@ -263,7 +271,7 @@ class DevToolsAdb:
 
     @staticmethod
     def check_cert_status():
-        """检查Charles证书安装状态"""
+        """检查抓包 CA 证书安装状态"""
         try:
             data = request.get_json()
             serial = data.get('serial')
@@ -274,7 +282,14 @@ class DevToolsAdb:
                     'message': '设备序列号不能为空'
                 }), 400
 
-            from src.units.ADB import CharlesCertManager
+            cert_pem = _require_cert_pem(data)
+            if not cert_pem:
+                return jsonify({
+                    'success': False,
+                    'message': '缺少要校验的 CA 证书内容（cert_pem）'
+                }), 400
+
+            from src.units.ADB import CertManager
 
             adb = get_adb_manager()
 
@@ -284,7 +299,7 @@ class DevToolsAdb:
                     'message': f'未找到设备: {serial}'
                 }), 404
 
-            cert_manager = CharlesCertManager(adb)
+            cert_manager = CertManager(cert_pem, adb)
 
             is_installed = cert_manager.check_cert_installed()
             cert_info = cert_manager.get_cert_info()
@@ -308,7 +323,7 @@ class DevToolsAdb:
 
     @staticmethod
     def install_cert():
-        """安装Charles证书到设备"""
+        """安装抓包 CA 证书到设备"""
         try:
             data = request.get_json()
             serial = data.get('serial')
@@ -320,7 +335,14 @@ class DevToolsAdb:
                     'message': '设备序列号不能为空'
                 }), 400
 
-            from src.units.ADB import CharlesCertManager
+            cert_pem = _require_cert_pem(data)
+            if not cert_pem:
+                return jsonify({
+                    'success': False,
+                    'message': '缺少要安装的 CA 证书内容（cert_pem）'
+                }), 400
+
+            from src.units.ADB import CertManager
 
             adb = get_adb_manager()
 
@@ -341,23 +363,23 @@ class DevToolsAdb:
                     'message': '设备没有root权限，无法安装系统证书'
                 }), 403
 
-            cert_manager = CharlesCertManager(adb)
+            cert_manager = CertManager(cert_pem, adb)
 
-            Log().write_log(f"开始安装Charles证书到设备: {serial}, force={force}", 'info')
+            Log().write_log(f"开始安装抓包 CA 证书到设备: {serial}, force={force}", 'info')
 
             success = cert_manager.install_cert(force=force)
 
             if success:
-                Log().write_log(f"Charles证书安装成功: {serial}，准备重新连接", 'info')
+                Log().write_log(f"抓包 CA 证书安装成功: {serial}，准备重新连接", 'info')
 
                 adb.disconnect()
 
                 return jsonify({
                     'success': True,
-                    'message': 'Charles证书安装成功！请重启模拟器/设备以使证书生效，然后重新连接设备'
+                    'message': '证书安装成功！请重启模拟器/设备以使证书生效，然后重新连接设备'
                 }), 200
             else:
-                Log().write_log(f"Charles证书安装失败: {serial}", 'error')
+                Log().write_log(f"抓包 CA 证书安装失败: {serial}", 'error')
 
                 error_msg = '证书安装失败，请查看控制台日志获取详细信息。'
 
@@ -384,7 +406,7 @@ class DevToolsAdb:
 
     @staticmethod
     def uninstall_cert():
-        """卸载Charles证书"""
+        """卸载抓包 CA 证书"""
         try:
             data = request.get_json()
             serial = data.get('serial')
@@ -395,7 +417,14 @@ class DevToolsAdb:
                     'message': '设备序列号不能为空'
                 }), 400
 
-            from src.units.ADB import CharlesCertManager
+            cert_pem = _require_cert_pem(data)
+            if not cert_pem:
+                return jsonify({
+                    'success': False,
+                    'message': '缺少要卸载的 CA 证书内容（cert_pem）'
+                }), 400
+
+            from src.units.ADB import CertManager
 
             adb = get_adb_manager()
 
@@ -411,20 +440,20 @@ class DevToolsAdb:
                     'message': '设备没有root权限，无法卸载系统证书'
                 }), 403
 
-            cert_manager = CharlesCertManager(adb)
+            cert_manager = CertManager(cert_pem, adb)
 
-            Log().write_log(f"开始卸载Charles证书: {serial}", 'info')
+            Log().write_log(f"开始卸载抓包 CA 证书: {serial}", 'info')
 
             success = cert_manager.uninstall_cert()
 
             if success:
-                Log().write_log(f"Charles证书卸载成功: {serial}", 'info')
+                Log().write_log(f"抓包 CA 证书卸载成功: {serial}", 'info')
                 return jsonify({
                     'success': True,
-                    'message': 'Charles证书卸载成功'
+                    'message': '证书卸载成功'
                 }), 200
             else:
-                Log().write_log(f"Charles证书卸载失败: {serial}", 'error')
+                Log().write_log(f"抓包 CA 证书卸载失败: {serial}", 'error')
                 return jsonify({
                     'success': False,
                     'message': '证书卸载失败，请查看日志获取详细信息'
@@ -440,11 +469,18 @@ class DevToolsAdb:
 
     @staticmethod
     def get_cert_info():
-        """获取Charles证书信息"""
+        """获取抓包 CA 证书信息（调试用，cert_pem 作为查询参数传入）"""
         try:
-            from src.units.ADB import CharlesCertManager
+            cert_pem = _require_cert_pem(request.args)
+            if not cert_pem:
+                return jsonify({
+                    'success': False,
+                    'message': '缺少 CA 证书内容（cert_pem）'
+                }), 400
 
-            cert_manager = CharlesCertManager()
+            from src.units.ADB import CertManager
+
+            cert_manager = CertManager(cert_pem)
             cert_info = cert_manager.get_cert_info()
 
             return jsonify({
@@ -532,7 +568,14 @@ class DevToolsAdb:
                     'message': '设备序列号不能为空'
                 }), 400
 
-            from src.units.ADB import ADBManager, CharlesCertManager
+            cert_pem = _require_cert_pem(data)
+            if not cert_pem:
+                return jsonify({
+                    'success': False,
+                    'message': '缺少要校验的 CA 证书内容（cert_pem）'
+                }), 400
+
+            from src.units.ADB import ADBManager, CertManager
 
             adb = ADBManager()
 
@@ -548,7 +591,7 @@ class DevToolsAdb:
                     'message': f'未找到设备: {serial}'
                 }), 404
 
-            cert_manager = CharlesCertManager(adb)
+            cert_manager = CertManager(cert_pem, adb)
             cert_hash = cert_manager._calculate_cert_hash()
             cert_filename = f"{cert_hash}.0"
 

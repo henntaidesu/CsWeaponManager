@@ -16,6 +16,16 @@ export default function useAdbCertForm() {
   const adbMessage = ref('')
   const adbMessageType = ref('info')
 
+  // 要安装/校验的 CA 证书内容：本机抓包 CA（由 Spider 生成，不再使用 Charles 的固定证书）
+  const fetchCaCertPem = async () => {
+    const response = await axios.get(apiUrls.getAppTokenCaCert())
+    const certPem = typeof response.data === 'string' ? response.data : ''
+    if (!certPem.includes('BEGIN CERTIFICATE')) {
+      throw new Error('获取本机抓包 CA 证书失败')
+    }
+    return certPem
+  }
+
   // 手动连接设备
   const connectManualDevice = async () => {
     try {
@@ -161,8 +171,10 @@ export default function useAdbCertForm() {
     }
 
     try {
+      const certPem = await fetchCaCertPem()
       const response = await axios.post(apiUrls.adbCertStatus(), {
-        serial: selectedDevice.value
+        serial: selectedDevice.value,
+        cert_pem: certPem
       })
 
       if (response.data.success) {
@@ -210,10 +222,10 @@ export default function useAdbCertForm() {
     }
 
     try {
-      const message = certStatus.value?.installed 
-        ? '证书已安装，确定要重新安装Charles证书吗？此操作将覆盖现有证书。'
-        : '确定要安装Charles证书到设备吗？此操作需要root权限。'
-      
+      const message = certStatus.value?.installed
+        ? '证书已安装，确定要重新安装吗？此操作将覆盖现有证书。'
+        : '确定要安装本机抓包 CA 证书到设备吗？此操作需要root权限。'
+
       await ElMessageBox.confirm(message, '确认安装', {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
@@ -228,8 +240,10 @@ export default function useAdbCertForm() {
     ElMessage.info('开始安装证书...')
 
     try {
+      const certPem = await fetchCaCertPem()
       const response = await axios.post(apiUrls.adbCertInstall(), {
         serial: selectedDevice.value,
+        cert_pem: certPem,
         force: true  // 强制重新安装
       })
 
@@ -281,7 +295,7 @@ export default function useAdbCertForm() {
 
     try {
       await ElMessageBox.confirm(
-        '确定要卸载Charles证书吗？',
+        '确定要卸载证书吗？',
         '确认卸载',
         {
           confirmButtonText: '确定',
@@ -298,8 +312,10 @@ export default function useAdbCertForm() {
     ElMessage.info('开始卸载证书...')
 
     try {
+      const certPem = await fetchCaCertPem()
       const response = await axios.post(apiUrls.adbCertUninstall(), {
-        serial: selectedDevice.value
+        serial: selectedDevice.value,
+        cert_pem: certPem
       })
 
       if (response.data.success) {

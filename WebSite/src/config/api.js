@@ -489,6 +489,8 @@ export const API_CONFIG = {
 
     // GetAppToken 相关接口（V2）
 
+    GET_APP_TOKEN_CA_CERT: '/spiderApiV2/src/get_app_token/ca_cert',  // 下载本机抓包 CA 证书（PEM），首次调用自动生成
+
     GET_APP_TOKEN_START_BUFF: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/start_proxy',  // 启动BUFF代理
 
     GET_APP_TOKEN_STOP_BUFF: '/spiderApiV2/src/get_app_token/units/settings/data_source/buff/stop_proxy',  // 停止BUFF代理
@@ -1279,6 +1281,8 @@ export const apiUrls = {
   
 
   // GetAppToken API
+
+  getAppTokenCaCert: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_CA_CERT),
 
   getAppTokenStartBuff: () => getSpiderApiUrl(API_CONFIG.ENDPOINTS.GET_APP_TOKEN_START_BUFF),
 

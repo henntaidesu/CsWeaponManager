@@ -2,7 +2,7 @@
 
 ## 概述
 
-ADB工具API提供了完整的Android设备管理和Charles证书安装功能，支持通过Web界面远程管理安卓设备。
+ADB工具API提供了完整的Android设备管理和抓包 CA 证书安装功能，支持通过Web界面远程管理安卓设备。证书内容（PEM）由调用方在请求体的 `cert_pem` 字段传入，不再内置固定证书。
 
 ## 基础信息
 
@@ -81,14 +81,17 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 
 ### 3. 检查证书状态
 
-检查Charles证书是否已安装到设备。
+检查指定 CA 证书（`cert_pem`）是否已安装到设备。
 
 **端点**: `POST /api/adb/cert/status`
 
 **请求体**:
 ```json
 {
-  "serial": "127.0.0.1:16384"
+  "serial": "127.0.0.1:16384",
+  "cert_pem": "-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----"
 }
 ```
 
@@ -113,7 +116,7 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 
 ### 4. 安装证书
 
-安装Charles证书到Android系统证书目录。
+安装指定 CA 证书（`cert_pem`）到Android系统证书目录。
 
 **端点**: `POST /api/adb/cert/install`
 
@@ -121,6 +124,9 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 ```json
 {
   "serial": "127.0.0.1:16384",
+  "cert_pem": "-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----",
   "force": false  // 可选，是否强制重新安装
 }
 ```
@@ -129,7 +135,7 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 ```json
 {
   "success": true,
-  "message": "Charles证书安装成功，建议重启设备以确保证书生效"
+  "message": "证书安装成功，建议重启设备以确保证书生效"
 }
 ```
 
@@ -150,14 +156,17 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 
 ### 5. 卸载证书
 
-从设备卸载Charles证书。
+从设备卸载指定 CA 证书（`cert_pem`）。
 
 **端点**: `POST /api/adb/cert/uninstall`
 
 **请求体**:
 ```json
 {
-  "serial": "127.0.0.1:16384"
+  "serial": "127.0.0.1:16384",
+  "cert_pem": "-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----"
 }
 ```
 
@@ -165,7 +174,7 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 ```json
 {
   "success": true,
-  "message": "Charles证书卸载成功"
+  "message": "证书卸载成功"
 }
 ```
 
@@ -173,7 +182,7 @@ ADB工具API提供了完整的Android设备管理和Charles证书安装功能，
 
 ### 6. 获取证书信息
 
-获取Charles证书的基本信息（不需要连接设备）。
+获取指定 CA 证书（查询参数 `cert_pem`）的基本信息（不需要连接设备）。
 
 **端点**: `GET /api/adb/cert/info`
 
@@ -397,7 +406,7 @@ if __name__ == '__main__':
 **A**: 
 1. 重启设备
 2. 检查"设置 -> 安全 -> 信任的凭据 -> 系统"
-3. 确保Charles代理正在运行
+3. 确保对应的本机抓包代理正在运行
 4. 检查设备的代理设置
 
 ---
@@ -434,7 +443,7 @@ Android设备
 ### v1.0.0 (2025-11-07)
 - 初始版本发布
 - 支持设备列表获取
-- 支持Charles证书安装/卸载
+- 支持抓包 CA 证书安装/卸载
 - 支持证书状态检查
 - 支持Shell命令执行
 
