@@ -79,26 +79,28 @@ class MessageHandler:
                 return jsonify({'success': False, 'error': 'items 必须为数组'}), 400
 
             success = 0
-            for it in items:
-                message_id = it.get('message_id') or it.get('id')
-                if not message_id:
-                    continue
-                rec = BuffMessageboxModel()
-                rec.message_id = str(message_id)
-                rec.title = it.get('title') or it.get('action_title')
-                rec.templateCode = it.get('templateCode')
-                rec.imageType = it.get('imageType')
-                rec.readStatus = it.get('readStatus')
-                rec.message_type = it.get('message_type') or it.get('type')
-                rec.orderNo = it.get('orderNo')
-                rec.showStyle = it.get('showStyle')
-                rec.sentName = it.get('sentName')
-                rec.createTime = it.get('createTime') or _parse_epoch_to_date(it.get('created_at'))
-                rec.message_text = it.get('message_text') or it.get('text') or it.get('content')
-                rec.status = it.get('status', 0)
-                rec.data_user = it.get('data_user') or data_user
-                if rec.save():
-                    success += 1
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for it in items:
+                    message_id = it.get('message_id') or it.get('id')
+                    if not message_id:
+                        continue
+                    rec = BuffMessageboxModel()
+                    rec.message_id = str(message_id)
+                    rec.title = it.get('title') or it.get('action_title')
+                    rec.templateCode = it.get('templateCode')
+                    rec.imageType = it.get('imageType')
+                    rec.readStatus = it.get('readStatus')
+                    rec.message_type = it.get('message_type') or it.get('type')
+                    rec.orderNo = it.get('orderNo')
+                    rec.showStyle = it.get('showStyle')
+                    rec.sentName = it.get('sentName')
+                    rec.createTime = it.get('createTime') or _parse_epoch_to_date(it.get('created_at'))
+                    rec.message_text = it.get('message_text') or it.get('text') or it.get('content')
+                    rec.status = it.get('status', 0)
+                    rec.data_user = it.get('data_user') or data_user
+                    if rec.save():
+                        success += 1
             return jsonify({'success': True, 'inserted': success, 'total': len(items)}), 200
         except Exception as e:
             return jsonify({'success': False, 'error': f'服务器错误: {str(e)}'}), 500

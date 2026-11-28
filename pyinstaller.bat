@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 echo Starting PyInstaller packaging process...
 
 :: Set version number (modify this for each release)
@@ -9,25 +10,13 @@ echo Syncing version to package.json...
 :: Extract version number (remove 'v' prefix if present)
 set VERSION_NUM=%VERSION%
 if "%VERSION_NUM:~0,1%"=="v" set VERSION_NUM=%VERSION_NUM:~1%
-:: Update package.json using PowerShell (via temp script)
-set TEMP_PS=%TEMP%\sync_version_temp.ps1
-echo $filePath = Resolve-Path 'WebSite\package.json' > "%TEMP_PS%"
-echo $content = [System.IO.File]::ReadAllText($filePath, [System.Text.Encoding]::UTF8) >> "%TEMP_PS%"
-echo $content = $content -replace '^\uFEFF', '' >> "%TEMP_PS%"
-echo $oldVersion = 'unknown' >> "%TEMP_PS%"
-echo if ($content -match '"version"\s*:\s*"([^"]+)"'^) { $oldVersion = $matches[1] } >> "%TEMP_PS%"
-echo $content = [regex]::Replace($content, '"version"\s*:\s*"([^"]+)"', '"version": "%VERSION_NUM%"') >> "%TEMP_PS%"
-echo $Utf8NoBomEncoding = New-Object System.Text.UTF8Encoding $False >> "%TEMP_PS%"
-echo [System.IO.File]::WriteAllText($filePath, $content, $Utf8NoBomEncoding) >> "%TEMP_PS%"
-
-echo Write-Host "Version synced: $oldVersion -^> %VERSION_NUM%" >> "%TEMP_PS%"
-powershell -NoProfile -ExecutionPolicy Bypass -File %TEMP_PS%
+:: Update package.json using PowerShell (single-line command; [char]34 avoids quote escaping in batch)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$f=(Resolve-Path 'WebSite\package.json').Path; $c=[IO.File]::ReadAllText($f); $q=[string][char]34; $pat=$q+'version'+$q+'\s*:\s*'+$q+'([^'+$q+']+)'+$q; $old='unknown'; if ($c -match $pat) { $old=$matches[1] }; $c=[regex]::Replace($c,$pat,($q+'version'+$q+': '+$q+$env:VERSION_NUM+$q)); [IO.File]::WriteAllText($f,$c,(New-Object Text.UTF8Encoding $false)); Write-Host ('Version synced: '+$old+' to '+$env:VERSION_NUM)"
 if %errorlevel% neq 0 (
     echo Warning: Failed to sync version to package.json
 ) else (
     echo Version synced successfully to package.json
 )
-del %TEMP_PS% >nul 2>&1
 
 :: Activate conda environment
 :: locate conda activate.bat (no need for conda init)

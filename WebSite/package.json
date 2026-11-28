@@ -1,6 +1,6 @@
 {
   "name": "cs-weapon-manager",
-  "version": "2.4.0",
+  "version": "2.8.0",
   "description": "CS导购管理器",
   "scripts": {
     "dev": "vite",

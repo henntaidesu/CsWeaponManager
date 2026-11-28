@@ -43,27 +43,41 @@
                   :key="source.dataID" 
                   class="source-card"
                 >
+                  <button class="source-gear" title="编辑" @click="editSource(source)">
+                    <el-icon :size="16"><Setting /></el-icon>
+                  </button>
                   <div class="source-header">
+                    <img
+                      v-if="getSourceIcon(source.type)"
+                      class="source-app-icon"
+                      :src="getSourceIcon(source.type)"
+                      :alt="getSourceTypeLabel(source.type)"
+                    />
+                    <div
+                      v-else
+                      class="source-app-icon source-app-badge"
+                      :style="{ background: getSourceBadge(source.type).color }"
+                    >{{ getSourceBadge(source.type).text }}</div>
                     <div class="source-info">
-                      <h4>{{ source.dataName }}</h4>
-                      <el-tag :type="getSourceTypeColor(source.enabled)">{{ getSourceTypeLabel(source.type) }}</el-tag>
+                      <h4 :title="getSourceTypeLabel(source.type)">{{ getSourceTypeLabel(source.type) }}</h4>
+                      <div class="source-sub">
+                        <span class="source-status-dot" :class="{ on: source.enabled }"></span>
+                        <span class="source-name" :title="source.dataName">{{ source.dataName }}</span>
+                      </div>
                     </div>
                   </div>
                   
                   
-                  <div class="source-actions">
-                    <el-button type="primary" size="small" @click="editSource(source)">
-                      编辑
-                    </el-button>
-                    <el-button 
-                      v-if="source.type !== 'perfectworld'"
-                      type="warning" 
-                      size="small" 
+                  <div v-if="source.type !== 'perfectworld'" class="source-actions">
+                    <el-button
+                      type="primary"
+                      size="small"
+                      class="source-fetch-btn"
                       @click="startCollection(source)"
                       :loading="collectingSourceIds.has(source.dataID)"
                       :disabled="!source.enabled"
                     >
-                      {{ collectingSourceIds.has(source.dataID) ? '采集中...' : '采集' }}
+                      {{ collectingSourceIds.has(source.dataID) ? '获取中...' : '获取' }}
                     </el-button>
                   </div>
                 </div>
@@ -90,23 +104,34 @@
                 </div>
               </div>
               <div class="grid grid-datasource">
-                <!-- 独立数据源卡片 - 只显示编辑按钮 -->
+                <!-- 独立数据源卡片 - 只有右上角齿轮编辑 -->
                 <div
                   v-for="source in independentDataSources"
                   :key="source.dataID"
                   class="source-card"
                 >
+                  <button class="source-gear" title="编辑" @click="editSource(source)">
+                    <el-icon :size="16"><Setting /></el-icon>
+                  </button>
                   <div class="source-header">
+                    <img
+                      v-if="getSourceIcon(source.type)"
+                      class="source-app-icon"
+                      :src="getSourceIcon(source.type)"
+                      :alt="getSourceTypeLabel(source.type)"
+                    />
+                    <div
+                      v-else
+                      class="source-app-icon source-app-badge"
+                      :style="{ background: getSourceBadge(source.type).color }"
+                    >{{ getSourceBadge(source.type).text }}</div>
                     <div class="source-info">
-                      <h4>{{ source.dataName }}</h4>
-                      <el-tag :type="getSourceTypeColor(source.enabled)">{{ getSourceTypeLabel(source.type) }}</el-tag>
+                      <h4 :title="getSourceTypeLabel(source.type)">{{ getSourceTypeLabel(source.type) }}</h4>
+                      <div class="source-sub">
+                        <span class="source-status-dot" :class="{ on: source.enabled }"></span>
+                        <span class="source-name" :title="source.dataName">{{ source.dataName }}</span>
+                      </div>
                     </div>
-                  </div>
-
-                  <div class="source-actions">
-                    <el-button type="primary" size="small" @click="editSource(source)">
-                      编辑
-                    </el-button>
                   </div>
                 </div>
               </div>
@@ -1494,7 +1519,7 @@
 
 <script>
 import { ref, computed, nextTick } from 'vue'
-import { Plus, User, Grid, Loading, CircleCheck, DataAnalysis } from '@element-plus/icons-vue'
+import { Plus, User, Grid, Loading, CircleCheck, DataAnalysis, Setting } from '@element-plus/icons-vue'
 import { useDataSource } from './useDataSource.js'
 import SteamForm from './TransactionSource/SteamForm/index.vue'
 import YoupinForm from './TransactionSource/YoupinForm/index.vue'
@@ -1515,6 +1540,7 @@ export default {
     Loading,
     CircleCheck,
     DataAnalysis,
+    Setting,
     SteamForm,
     YoupinForm,
     BuffForm,

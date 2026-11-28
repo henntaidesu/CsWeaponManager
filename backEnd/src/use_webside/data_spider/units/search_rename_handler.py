@@ -147,26 +147,28 @@ class SearchRenameHandler:
 
             db = DatabaseManager()
             success_count = 0
-            for item_wrapper in items:
-                try:
-                    new_id = insert_from_search_result(
-                        db,
-                        steam_id=steam_id,
-                        weapon_id=item_wrapper.get("weaponId"),
-                        weapon_name=item_wrapper.get("weaponName"),
-                        item_data=item_wrapper.get("item"),
-                        data_type=data_type,
-                        config_id=config_id_int,
-                        pendant_details=item_wrapper.get("pendants"),
-                        pendant_count=item_wrapper.get("pendantCount"),
-                        pendant_total_price=item_wrapper.get("pendantTotalPrice"),
-                        price_diff_percentage=item_wrapper.get("priceDiffPercentage"),
-                    )
-                    if new_id:
-                        success_count += 1
-                except Exception as e:
-                    logger.write_log(f"批量添加单项失败: {str(e)}", "WARNING")
-                    continue
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for item_wrapper in items:
+                    try:
+                        new_id = insert_from_search_result(
+                            db,
+                            steam_id=steam_id,
+                            weapon_id=item_wrapper.get("weaponId"),
+                            weapon_name=item_wrapper.get("weaponName"),
+                            item_data=item_wrapper.get("item"),
+                            data_type=data_type,
+                            config_id=config_id_int,
+                            pendant_details=item_wrapper.get("pendants"),
+                            pendant_count=item_wrapper.get("pendantCount"),
+                            pendant_total_price=item_wrapper.get("pendantTotalPrice"),
+                            price_diff_percentage=item_wrapper.get("priceDiffPercentage"),
+                        )
+                        if new_id:
+                            success_count += 1
+                    except Exception as e:
+                        logger.write_log(f"批量添加单项失败: {str(e)}", "WARNING")
+                        continue
 
             return jsonify(
                 {

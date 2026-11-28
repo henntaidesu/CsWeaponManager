@@ -59,88 +59,89 @@ class MiningHandler:
             success_count = update_count = insert_count = fail_count = 0
             failed_items = []
 
-            for item in items:
-                try:
-                    source_steam_id = item.get('source_steam_id')
-                    target_steam_id = item.get('target_steam_id')
-                    assetid = item.get('assetid')
-                    steam_hash_name = item.get('steam_hash_name')
+            with db.transaction():
+                for item in items:
+                    try:
+                        source_steam_id = item.get('source_steam_id')
+                        target_steam_id = item.get('target_steam_id')
+                        assetid = item.get('assetid')
+                        steam_hash_name = item.get('steam_hash_name')
 
-                    if not all([source_steam_id, target_steam_id, assetid]):
-                        fail_count += 1
-                        failed_items.append({'assetid': assetid, 'reason': '缺少必要字段'})
-                        continue
+                        if not all([source_steam_id, target_steam_id, assetid]):
+                            fail_count += 1
+                            failed_items.append({'assetid': assetid, 'reason': '缺少必要字段'})
+                            continue
 
-                    # 从 weapon_classID 表获取价格
-                    market_price = None
-                    if steam_hash_name:
-                        try:
-                            price_result = db.execute_query(
-                                "SELECT yyyp_Price, buff_Price FROM weapon_classID WHERE steam_hash_name = ?",
-                                (steam_hash_name,)
+                        # 从 weapon_classID 表获取价格
+                        market_price = None
+                        if steam_hash_name:
+                            try:
+                                price_result = db.execute_query(
+                                    "SELECT yyyp_Price, buff_Price FROM weapon_classID WHERE steam_hash_name = ?",
+                                    (steam_hash_name,)
+                                )
+                                if price_result:
+                                    yyyp_price = price_result[0][0]
+                                    buff_price = price_result[0][1]
+                                    if yyyp_price and yyyp_price != '0':
+                                        market_price = yyyp_price
+                                    elif buff_price and buff_price != '0':
+                                        market_price = buff_price
+                            except Exception as e:
+                                logger.write_log(f"[库存挖掘] 获取价格失败 - {steam_hash_name}: {str(e)}", 'warning')
+
+                        if market_price:
+                            item['market_price'] = market_price
+
+                        # 检查是否已存在
+                        existing = db.execute_query(
+                            "SELECT id FROM user_inventory_mining WHERE source_steam_id = ? AND target_steam_id = ? AND assetid = ?",
+                            (source_steam_id, target_steam_id, assetid)
+                        )
+
+                        common_fields = (
+                            item.get('relationship'), item.get('persona_name'), item.get('avatar_url'),
+                            item.get('profile_url'), item.get('instanceid'), item.get('classid'),
+                            item.get('item_name'), item.get('weapon_name'), item.get('steam_hash_name'),
+                            item.get('float_range'), item.get('weapon_type'), item.get('weapon_float'),
+                            item.get('icon_url'), item.get('market_price'), item.get('sticker'),
+                            item.get('pendant'), item.get('rename'), item.get('rarity'),
+                            item.get('tradable'), item.get('marketable'), item.get('mining_time'),
+                        )
+
+                        if existing:
+                            affected = db.execute_update(
+                                """UPDATE user_inventory_mining SET
+                                    relationship=?, persona_name=?, avatar_url=?, profile_url=?,
+                                    instanceid=?, classid=?, item_name=?, weapon_name=?,
+                                    steam_hash_name=?, float_range=?, weapon_type=?, weapon_float=?,
+                                    icon_url=?, market_price=?, sticker=?, pendant=?, rename=?,
+                                    rarity=?, tradable=?, marketable=?, mining_time=?
+                                   WHERE source_steam_id=? AND target_steam_id=? AND assetid=?""",
+                                common_fields + (source_steam_id, target_steam_id, assetid)
                             )
-                            if price_result:
-                                yyyp_price = price_result[0][0]
-                                buff_price = price_result[0][1]
-                                if yyyp_price and yyyp_price != '0':
-                                    market_price = yyyp_price
-                                elif buff_price and buff_price != '0':
-                                    market_price = buff_price
-                        except Exception as e:
-                            logger.write_log(f"[库存挖掘] 获取价格失败 - {steam_hash_name}: {str(e)}", 'warning')
+                            if affected > 0:
+                                update_count += 1
+                                success_count += 1
+                        else:
+                            affected = db.execute_update(
+                                """INSERT INTO user_inventory_mining (
+                                    source_steam_id, target_steam_id, relationship, persona_name,
+                                    avatar_url, profile_url, assetid, instanceid, classid,
+                                    item_name, weapon_name, steam_hash_name, float_range,
+                                    weapon_type, weapon_float, icon_url, market_price,
+                                    sticker, pendant, rename, rarity, tradable, marketable, mining_time
+                                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                (source_steam_id, target_steam_id) + common_fields[:5] + (assetid,) + common_fields[5:]
+                            )
+                            if affected > 0:
+                                insert_count += 1
+                                success_count += 1
 
-                    if market_price:
-                        item['market_price'] = market_price
-
-                    # 检查是否已存在
-                    existing = db.execute_query(
-                        "SELECT id FROM user_inventory_mining WHERE source_steam_id = ? AND target_steam_id = ? AND assetid = ?",
-                        (source_steam_id, target_steam_id, assetid)
-                    )
-
-                    common_fields = (
-                        item.get('relationship'), item.get('persona_name'), item.get('avatar_url'),
-                        item.get('profile_url'), item.get('instanceid'), item.get('classid'),
-                        item.get('item_name'), item.get('weapon_name'), item.get('steam_hash_name'),
-                        item.get('float_range'), item.get('weapon_type'), item.get('weapon_float'),
-                        item.get('icon_url'), item.get('market_price'), item.get('sticker'),
-                        item.get('pendant'), item.get('rename'), item.get('rarity'),
-                        item.get('tradable'), item.get('marketable'), item.get('mining_time'),
-                    )
-
-                    if existing:
-                        affected = db.execute_update(
-                            """UPDATE user_inventory_mining SET
-                                relationship=?, persona_name=?, avatar_url=?, profile_url=?,
-                                instanceid=?, classid=?, item_name=?, weapon_name=?,
-                                steam_hash_name=?, float_range=?, weapon_type=?, weapon_float=?,
-                                icon_url=?, market_price=?, sticker=?, pendant=?, rename=?,
-                                rarity=?, tradable=?, marketable=?, mining_time=?
-                               WHERE source_steam_id=? AND target_steam_id=? AND assetid=?""",
-                            common_fields + (source_steam_id, target_steam_id, assetid)
-                        )
-                        if affected > 0:
-                            update_count += 1
-                            success_count += 1
-                    else:
-                        affected = db.execute_update(
-                            """INSERT INTO user_inventory_mining (
-                                source_steam_id, target_steam_id, relationship, persona_name,
-                                avatar_url, profile_url, assetid, instanceid, classid,
-                                item_name, weapon_name, steam_hash_name, float_range,
-                                weapon_type, weapon_float, icon_url, market_price,
-                                sticker, pendant, rename, rarity, tradable, marketable, mining_time
-                               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                            (source_steam_id, target_steam_id) + common_fields[:5] + (assetid,) + common_fields[5:]
-                        )
-                        if affected > 0:
-                            insert_count += 1
-                            success_count += 1
-
-                except Exception as e:
-                    fail_count += 1
-                    failed_items.append({'assetid': item.get('assetid'), 'reason': str(e)})
-                    logger.write_log(f"[库存挖掘] 保存物品失败 - {item.get('assetid')}: {str(e)}", 'error')
+                    except Exception as e:
+                        fail_count += 1
+                        failed_items.append({'assetid': item.get('assetid'), 'reason': str(e)})
+                        logger.write_log(f"[库存挖掘] 保存物品失败 - {item.get('assetid')}: {str(e)}", 'error')
 
             logger.write_log(
                 f"[库存挖掘] 批量保存完成 - 成功: {success_count} (更新: {update_count}, 新增: {insert_count}), 失败: {fail_count}",

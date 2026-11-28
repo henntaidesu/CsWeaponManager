@@ -120,22 +120,23 @@ class WeaponInsert:
             db = WeaponClassIDModel().db
 
             updated = 0
-            for item in items:
-                steam_hash_name = item.get('steam_hash_name')
-                status = item.get('status')
+            with db.transaction():
+                for item in items:
+                    steam_hash_name = item.get('steam_hash_name')
+                    status = item.get('status')
 
-                if not steam_hash_name or status is None:
-                    continue
+                    if not steam_hash_name or status is None:
+                        continue
 
-                try:
-                    normalized_status = int(status)
-                except (TypeError, ValueError):
-                    normalized_status = 0
+                    try:
+                        normalized_status = int(status)
+                    except (TypeError, ValueError):
+                        normalized_status = 0
 
-                normalized_status = max(-1, min(normalized_status, 1))
-                affected = db.execute_update(sql, (normalized_status, steam_hash_name))
-                if affected:
-                    updated += 1
+                    normalized_status = max(-1, min(normalized_status, 1))
+                    affected = db.execute_update(sql, (normalized_status, steam_hash_name))
+                    if affected:
+                        updated += 1
 
             return jsonify({'success': True, 'updated': updated}), 200
         except Exception as e:

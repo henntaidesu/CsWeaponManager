@@ -335,123 +335,124 @@ class WeaponClassIDModel(BaseModel):
         id_field = id_field_map.get(platform, 'yyyp_id')
         db = cls().db
 
-        for weapon_data in weapon_list:
-            try:
-                # 兼容旧数据：如果传入的是'Id'字段，根据平台映射到对应字段
-                if 'Id' in weapon_data and id_field not in weapon_data:
-                    weapon_data[id_field] = weapon_data.pop('Id')
+        with db.transaction():
+            for weapon_data in weapon_list:
+                try:
+                    # 兼容旧数据：如果传入的是'Id'字段，根据平台映射到对应字段
+                    if 'Id' in weapon_data and id_field not in weapon_data:
+                        weapon_data[id_field] = weapon_data.pop('Id')
 
-                platform_id = weapon_data.get(id_field)
-                if not platform_id:
-                    print(f"武器数据缺少{id_field}字段，跳过")
-                    skip_count += 1
-                    continue
-
-                # 悠悠有品平台：通过 steam_hash_name 查找，有匹配则更新，没有匹配则插入
-                if platform == 'yyyp':
-                    # 获取 steam_hash_name（兼容 en_weapon_name / steam_hash_name / CommodityHashName）
-                    steam_hash_name = (
-                        weapon_data.get('en_weapon_name')
-                        or weapon_data.get('steam_hash_name')
-                        or weapon_data.get('CommodityHashName')
-                    )
-                    if isinstance(steam_hash_name, str):
-                        steam_hash_name = steam_hash_name.strip() or None
-
-                    if steam_hash_name:
-                        existing_records = cls.find_by_steam_hash_name(steam_hash_name)
-                        if existing_records:
-                            # 有匹配的 steam_hash_name：只做更新，不插入
-                            yyyp_class_name = weapon_data.get('yyyp_class_name', '')
-                            market_listing_item_name = weapon_data.get('CommodityName') or weapon_data.get('market_listing_item_name', '')
-                            yyyp_price = weapon_data.get('yyyp_Price', '')
-                            yyyp_rent = weapon_data.get('yyyp_Rent', '')
-                            yyyp_on_sale_count = weapon_data.get('yyyp_OnSaleCount', '')
-                            yyyp_on_lease_count = weapon_data.get('yyyp_OnLeaseCount', '')
-                            icon_url = weapon_data.get('icon_url', existing_records[0].icon_url if existing_records else '')
-                            
-                            update_fields = [
-                                "[yyyp_id] = ?",
-                                "[yyyp_class_name] = ?",
-                                "[market_listing_item_name] = ?",
-                                "[yyyp_Price] = ?",
-                                "[yyyp_Rent] = ?",
-                                "[yyyp_OnSaleCount] = ?",
-                                "[yyyp_OnLeaseCount] = ?",
-                                "[icon_url] = ?"
-                            ]
-                            params = [
-                                platform_id, yyyp_class_name,
-                                market_listing_item_name,
-                                yyyp_price, yyyp_rent,
-                                yyyp_on_sale_count, yyyp_on_lease_count,
-                                icon_url,
-                                steam_hash_name
-                            ]
-                            sql_update = f'''UPDATE {cls.get_table_name()} 
-                                           SET {', '.join(update_fields)} 
-                                           WHERE [steam_hash_name] = ?'''
-                            affected_rows = db.execute_update(sql_update, tuple(params))
-                            if affected_rows > 0:
-                                success_count += 1
-                                update_count += 1
-                                print(f"✅ 更新悠悠有品数据成功 (steam_hash_name匹配): yyyp_id={platform_id}, steam_hash_name={steam_hash_name}, "
-                                      f"价格={yyyp_price}, 租金={yyyp_rent}, 在售={yyyp_on_sale_count}, 出租={yyyp_on_lease_count}")
-                            continue
-
-                    # 没有匹配的 steam_hash_name：进行数据写入（插入新记录），而不是更新
-                    insert_data = {}
-                    insert_data['steam_hash_name'] = (
-                        weapon_data.get('en_weapon_name')
-                        or weapon_data.get('steam_hash_name')
-                        or weapon_data.get('CommodityHashName')
-                    )
-                    insert_data['market_listing_item_name'] = (
-                        weapon_data.get('CommodityName')
-                        or weapon_data.get('market_listing_item_name')
-                    )
-                    for key in ['yyyp_id', 'yyyp_class_name', 'weapon_type', 'weapon_name', 'item_name', 'float_range', 'Rarity',
-                                'yyyp_Price', 'yyyp_Rent', 'yyyp_OnSaleCount', 'yyyp_OnLeaseCount', 'icon_url']:
-                        if key in weapon_data:
-                            insert_data[key] = weapon_data[key]
-                    
-                    if not insert_data.get('steam_hash_name'):
-                        print(f"悠悠有品数据缺少 steam_hash_name 字段，跳过: yyyp_id={platform_id}")
+                    platform_id = weapon_data.get(id_field)
+                    if not platform_id:
+                        print(f"武器数据缺少{id_field}字段，跳过")
                         skip_count += 1
                         continue
+
+                    # 悠悠有品平台：通过 steam_hash_name 查找，有匹配则更新，没有匹配则插入
+                    if platform == 'yyyp':
+                        # 获取 steam_hash_name（兼容 en_weapon_name / steam_hash_name / CommodityHashName）
+                        steam_hash_name = (
+                            weapon_data.get('en_weapon_name')
+                            or weapon_data.get('steam_hash_name')
+                            or weapon_data.get('CommodityHashName')
+                        )
+                        if isinstance(steam_hash_name, str):
+                            steam_hash_name = steam_hash_name.strip() or None
+
+                        if steam_hash_name:
+                            existing_records = cls.find_by_steam_hash_name(steam_hash_name)
+                            if existing_records:
+                                # 有匹配的 steam_hash_name：只做更新，不插入
+                                yyyp_class_name = weapon_data.get('yyyp_class_name', '')
+                                market_listing_item_name = weapon_data.get('CommodityName') or weapon_data.get('market_listing_item_name', '')
+                                yyyp_price = weapon_data.get('yyyp_Price', '')
+                                yyyp_rent = weapon_data.get('yyyp_Rent', '')
+                                yyyp_on_sale_count = weapon_data.get('yyyp_OnSaleCount', '')
+                                yyyp_on_lease_count = weapon_data.get('yyyp_OnLeaseCount', '')
+                                icon_url = weapon_data.get('icon_url', existing_records[0].icon_url if existing_records else '')
+                            
+                                update_fields = [
+                                    "[yyyp_id] = ?",
+                                    "[yyyp_class_name] = ?",
+                                    "[market_listing_item_name] = ?",
+                                    "[yyyp_Price] = ?",
+                                    "[yyyp_Rent] = ?",
+                                    "[yyyp_OnSaleCount] = ?",
+                                    "[yyyp_OnLeaseCount] = ?",
+                                    "[icon_url] = ?"
+                                ]
+                                params = [
+                                    platform_id, yyyp_class_name,
+                                    market_listing_item_name,
+                                    yyyp_price, yyyp_rent,
+                                    yyyp_on_sale_count, yyyp_on_lease_count,
+                                    icon_url,
+                                    steam_hash_name
+                                ]
+                                sql_update = f'''UPDATE {cls.get_table_name()} 
+                                               SET {', '.join(update_fields)} 
+                                               WHERE [steam_hash_name] = ?'''
+                                affected_rows = db.execute_update(sql_update, tuple(params))
+                                if affected_rows > 0:
+                                    success_count += 1
+                                    update_count += 1
+                                    print(f"✅ 更新悠悠有品数据成功 (steam_hash_name匹配): yyyp_id={platform_id}, steam_hash_name={steam_hash_name}, "
+                                          f"价格={yyyp_price}, 租金={yyyp_rent}, 在售={yyyp_on_sale_count}, 出租={yyyp_on_lease_count}")
+                                continue
+
+                        # 没有匹配的 steam_hash_name：进行数据写入（插入新记录），而不是更新
+                        insert_data = {}
+                        insert_data['steam_hash_name'] = (
+                            weapon_data.get('en_weapon_name')
+                            or weapon_data.get('steam_hash_name')
+                            or weapon_data.get('CommodityHashName')
+                        )
+                        insert_data['market_listing_item_name'] = (
+                            weapon_data.get('CommodityName')
+                            or weapon_data.get('market_listing_item_name')
+                        )
+                        for key in ['yyyp_id', 'yyyp_class_name', 'weapon_type', 'weapon_name', 'item_name', 'float_range', 'Rarity',
+                                    'yyyp_Price', 'yyyp_Rent', 'yyyp_OnSaleCount', 'yyyp_OnLeaseCount', 'icon_url']:
+                            if key in weapon_data:
+                                insert_data[key] = weapon_data[key]
                     
-                    new_weapon = cls(**insert_data)
-                    if new_weapon.save():
-                        success_count += 1
-                        insert_count += 1
-                        print(f"✅ 插入新悠悠有品数据 (无匹配steam_hash_name): yyyp_id={platform_id}, steam_hash_name={insert_data['steam_hash_name']}")
-                
-                # Steam平台：保持原有逻辑
-                elif platform == 'steam':
-                    existing_list = cls.find_by_steam_id(platform_id)
-                    existing = existing_list[0] if existing_list else None
-
-                    if existing:
-                        # 更新现有记录（更新所有字段）
-                        for key, value in weapon_data.items():
-                            if hasattr(existing, key):
-                                setattr(existing, key, value)
-
-                        if existing.save():
-                            success_count += 1
-                            update_count += 1
-                    else:
-                        # 插入新记录
-                        new_weapon = cls(**weapon_data)
+                        if not insert_data.get('steam_hash_name'):
+                            print(f"悠悠有品数据缺少 steam_hash_name 字段，跳过: yyyp_id={platform_id}")
+                            skip_count += 1
+                            continue
+                    
+                        new_weapon = cls(**insert_data)
                         if new_weapon.save():
                             success_count += 1
                             insert_count += 1
+                            print(f"✅ 插入新悠悠有品数据 (无匹配steam_hash_name): yyyp_id={platform_id}, steam_hash_name={insert_data['steam_hash_name']}")
+                
+                    # Steam平台：保持原有逻辑
+                    elif platform == 'steam':
+                        existing_list = cls.find_by_steam_id(platform_id)
+                        existing = existing_list[0] if existing_list else None
 
-            except Exception as e:
-                print(f"处理武器数据失败 ({id_field}: {weapon_data.get(id_field)}): {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
+                        if existing:
+                            # 更新现有记录（更新所有字段）
+                            for key, value in weapon_data.items():
+                                if hasattr(existing, key):
+                                    setattr(existing, key, value)
+
+                            if existing.save():
+                                success_count += 1
+                                update_count += 1
+                        else:
+                            # 插入新记录
+                            new_weapon = cls(**weapon_data)
+                            if new_weapon.save():
+                                success_count += 1
+                                insert_count += 1
+
+                except Exception as e:
+                    print(f"处理武器数据失败 ({id_field}: {weapon_data.get(id_field)}): {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
+                    continue
 
         print(f"{platform}平台更新完成: 总成功 {success_count} 条 (更新 {update_count} 条, 插入 {insert_count} 条), 跳过 {skip_count} 条")
         return success_count
@@ -472,99 +473,100 @@ class WeaponClassIDModel(BaseModel):
         update_count = 0
         db = cls().db
 
-        for weapon_data in weapon_list:
-            try:
-                buff_id = weapon_data.get('buff_id')
-                steam_hash_name = weapon_data.get('steam_hash_name')
-                market_listing_item_name = weapon_data.get('market_listing_item_name')
-                buff_class_name = weapon_data.get('buff_class_name')
-                weapon_type = weapon_data.get('weapon_type', '')
-                weapon_name = weapon_data.get('weapon_name', '')
-                item_name = weapon_data.get('item_name', '')
-                # 新增：BUFF图标
-                icon_url = weapon_data.get('icon_url')
-                icon_from = weapon_data.get('icon_from', 'buff') if icon_url else None
+        with db.transaction():
+            for weapon_data in weapon_list:
+                try:
+                    buff_id = weapon_data.get('buff_id')
+                    steam_hash_name = weapon_data.get('steam_hash_name')
+                    market_listing_item_name = weapon_data.get('market_listing_item_name')
+                    buff_class_name = weapon_data.get('buff_class_name')
+                    weapon_type = weapon_data.get('weapon_type', '')
+                    weapon_name = weapon_data.get('weapon_name', '')
+                    item_name = weapon_data.get('item_name', '')
+                    # 新增：BUFF图标
+                    icon_url = weapon_data.get('icon_url')
+                    icon_from = weapon_data.get('icon_from', 'buff') if icon_url else None
                 
-                # 获取BUFF的价格和数量字段
-                buff_price = weapon_data.get('buff_Price', '')
-                buff_rent = weapon_data.get('buff_Rent', '')
-                buff_on_sale_count = weapon_data.get('buff_OnSaleCount', '')
-                buff_on_lease_count = weapon_data.get('buff_OnLeaseCount', '')
+                    # 获取BUFF的价格和数量字段
+                    buff_price = weapon_data.get('buff_Price', '')
+                    buff_rent = weapon_data.get('buff_Rent', '')
+                    buff_on_sale_count = weapon_data.get('buff_OnSaleCount', '')
+                    buff_on_lease_count = weapon_data.get('buff_OnLeaseCount', '')
 
-                if not buff_id:
-                    print(f"BUFF数据缺少buff_id字段，跳过")
-                    skip_count += 1
-                    continue
+                    if not buff_id:
+                        print(f"BUFF数据缺少buff_id字段，跳过")
+                        skip_count += 1
+                        continue
 
-                if not steam_hash_name:
-                    print(f"BUFF数据缺少steam_hash_name字段，跳过: buff_id={buff_id}")
-                    skip_count += 1
-                    continue
+                    if not steam_hash_name:
+                        print(f"BUFF数据缺少steam_hash_name字段，跳过: buff_id={buff_id}")
+                        skip_count += 1
+                        continue
 
-                # 先查询是否存在匹配的记录
-                existing_records = cls.find_by_steam_hash_name(steam_hash_name)
+                    # 先查询是否存在匹配的记录
+                    existing_records = cls.find_by_steam_hash_name(steam_hash_name)
                 
-                if existing_records:
-                    # 记录已存在，执行 UPDATE
-                    existing = existing_records[0]
+                    if existing_records:
+                        # 记录已存在，执行 UPDATE
+                        existing = existing_records[0]
 
-                    # 更新buff字段
-                    set_fields = [
-                        "[buff_id] = ?",
-                        "[buff_class_name] = ?",
-                        "[buff_Price] = ?",
-                        "[buff_Rent] = ?",
-                        "[buff_OnSaleCount] = ?",
-                        "[buff_OnLeaseCount] = ?"
-                    ]
-                    params = [
-                        buff_id, buff_class_name,
-                        buff_price, buff_rent,
-                        buff_on_sale_count, buff_on_lease_count
-                    ]
+                        # 更新buff字段
+                        set_fields = [
+                            "[buff_id] = ?",
+                            "[buff_class_name] = ?",
+                            "[buff_Price] = ?",
+                            "[buff_Rent] = ?",
+                            "[buff_OnSaleCount] = ?",
+                            "[buff_OnLeaseCount] = ?"
+                        ]
+                        params = [
+                            buff_id, buff_class_name,
+                            buff_price, buff_rent,
+                            buff_on_sale_count, buff_on_lease_count
+                        ]
 
-                    # 只有当原记录 icon_url 为空且新数据提供了 icon_url 时才补充
-                    if (not getattr(existing, 'icon_url', None)) and icon_url:
-                        set_fields.extend(["[icon_url] = ?", "[icon_from] = ?"])
-                        params.extend([icon_url, icon_from])
+                        # 只有当原记录 icon_url 为空且新数据提供了 icon_url 时才补充
+                        if (not getattr(existing, 'icon_url', None)) and icon_url:
+                            set_fields.extend(["[icon_url] = ?", "[icon_from] = ?"])
+                            params.extend([icon_url, icon_from])
 
-                    sql_update = f'''UPDATE {cls.get_table_name()} 
-                                    SET {", ".join(set_fields)}
-                                    WHERE [steam_hash_name] = ?'''
-                    params.append(steam_hash_name)
+                        sql_update = f'''UPDATE {cls.get_table_name()} 
+                                        SET {", ".join(set_fields)}
+                                        WHERE [steam_hash_name] = ?'''
+                        params.append(steam_hash_name)
 
-                    affected_rows = db.execute_update(sql_update, tuple(params))
+                        affected_rows = db.execute_update(sql_update, tuple(params))
                     
-                    if affected_rows > 0:
+                        if affected_rows > 0:
+                            success_count += 1
+                            update_count += 1
+                            print(f"✅ 更新BUFF数据成功 (steam_hash_name匹配): buff_id={buff_id}, steam_hash_name={steam_hash_name}, "
+                                  f"价格={buff_price}, 租金={buff_rent}, 在售={buff_on_sale_count}, 出租={buff_on_lease_count}")
+                    else:
+                        # 记录不存在，执行 INSERT，写入所有字段
+                        sql_insert = f'''INSERT INTO {cls.get_table_name()} 
+                                        ([steam_hash_name], [market_listing_item_name], [buff_id], [buff_class_name], 
+                                         [weapon_type], [weapon_name], [item_name],
+                                         [buff_Price], [buff_Rent], [buff_OnSaleCount], [buff_OnLeaseCount],
+                                         [icon_url], [icon_from]) 
+                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
+                        db.execute_insert(sql_insert, (
+                            steam_hash_name, market_listing_item_name, buff_id, 
+                            buff_class_name, weapon_type, weapon_name, item_name,
+                            buff_price, buff_rent, buff_on_sale_count, buff_on_lease_count,
+                            icon_url, icon_from
+                        ))
                         success_count += 1
-                        update_count += 1
-                        print(f"✅ 更新BUFF数据成功 (steam_hash_name匹配): buff_id={buff_id}, steam_hash_name={steam_hash_name}, "
+                        insert_count += 1
+                        print(f"✅ 插入新BUFF数据 (无steam_hash_name匹配): buff_id={buff_id}, steam_hash_name={steam_hash_name}, "
+                              f"weapon_type={weapon_type}, weapon_name={weapon_name}, item_name={item_name}, "
                               f"价格={buff_price}, 租金={buff_rent}, 在售={buff_on_sale_count}, 出租={buff_on_lease_count}")
-                else:
-                    # 记录不存在，执行 INSERT，写入所有字段
-                    sql_insert = f'''INSERT INTO {cls.get_table_name()} 
-                                    ([steam_hash_name], [market_listing_item_name], [buff_id], [buff_class_name], 
-                                     [weapon_type], [weapon_name], [item_name],
-                                     [buff_Price], [buff_Rent], [buff_OnSaleCount], [buff_OnLeaseCount],
-                                     [icon_url], [icon_from]) 
-                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
-                    db.execute_insert(sql_insert, (
-                        steam_hash_name, market_listing_item_name, buff_id, 
-                        buff_class_name, weapon_type, weapon_name, item_name,
-                        buff_price, buff_rent, buff_on_sale_count, buff_on_lease_count,
-                        icon_url, icon_from
-                    ))
-                    success_count += 1
-                    insert_count += 1
-                    print(f"✅ 插入新BUFF数据 (无steam_hash_name匹配): buff_id={buff_id}, steam_hash_name={steam_hash_name}, "
-                          f"weapon_type={weapon_type}, weapon_name={weapon_name}, item_name={item_name}, "
-                          f"价格={buff_price}, 租金={buff_rent}, 在售={buff_on_sale_count}, 出租={buff_on_lease_count}")
 
-            except Exception as e:
-                print(f"处理BUFF数据失败: buff_id={weapon_data.get('buff_id')}, 错误: {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
+                except Exception as e:
+                    print(f"处理BUFF数据失败: buff_id={weapon_data.get('buff_id')}, 错误: {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
+                    continue
 
         print(f"BUFF更新完成: 总成功 {success_count} 条 (更新 {update_count} 条, 插入 {insert_count} 条), 跳过 {skip_count} 条")
         return success_count
@@ -583,72 +585,73 @@ class WeaponClassIDModel(BaseModel):
         insert_count = 0
         db = cls().db
 
-        for weapon_data in weapon_list:
-            try:
-                data_hash_name = weapon_data.get('data_hash_name')
-                market_listing_item_name = weapon_data.get('market_listing_item_name')
-                weapon_type = weapon_data.get('weapon_type', '')
-                weapon_name = weapon_data.get('weapon_name', '')
-                item_name = weapon_data.get('item_name', '')
-                float_range = weapon_data.get('float_range', '')
-                rarity = weapon_data.get('Rarity', '')
-                icon_url = weapon_data.get('icon_url', '')
-                icon_from = weapon_data.get('icon_from', '')
-                classid = weapon_data.get('classid', '')
-                instanceid = weapon_data.get('instanceid', '')
+        with db.transaction():
+            for weapon_data in weapon_list:
+                try:
+                    data_hash_name = weapon_data.get('data_hash_name')
+                    market_listing_item_name = weapon_data.get('market_listing_item_name')
+                    weapon_type = weapon_data.get('weapon_type', '')
+                    weapon_name = weapon_data.get('weapon_name', '')
+                    item_name = weapon_data.get('item_name', '')
+                    float_range = weapon_data.get('float_range', '')
+                    rarity = weapon_data.get('Rarity', '')
+                    icon_url = weapon_data.get('icon_url', '')
+                    icon_from = weapon_data.get('icon_from', '')
+                    classid = weapon_data.get('classid', '')
+                    instanceid = weapon_data.get('instanceid', '')
 
-                if not data_hash_name:
-                    skip_count += 1
+                    if not data_hash_name:
+                        skip_count += 1
+                        continue
+
+                    # 先查询记录是否存在
+                    existing_records = cls.find_by_steam_hash_name(data_hash_name)
+
+                    if existing_records:
+                        # 记录已存在，执行更新操作（更新所有字段）
+                        sql_update = f'''UPDATE {cls.get_table_name()}
+                                        SET [market_listing_item_name] = ?,
+                                            [weapon_type] = ?,
+                                            [weapon_name] = ?,
+                                            [item_name] = ?,
+                                            [float_range] = ?,
+                                            [Rarity] = ?,
+                                            [icon_url] = ?,
+                                            [icon_from] = ?,
+                                            [classid] = ?,
+                                            [instanceid] = ?
+                                        WHERE [steam_hash_name] = ?'''
+                        affected_rows = db.execute_update(sql_update, (
+                            market_listing_item_name, weapon_type, weapon_name, item_name,
+                            float_range, rarity, icon_url, icon_from, classid, instanceid,
+                            data_hash_name
+                        ))
+
+                        if affected_rows > 0:
+                            success_count += 1
+                            update_count += 1
+                            print(f"✅ 更新Steam数据: steam_hash_name={data_hash_name}")
+                    else:
+                        # 使用 INSERT 插入新记录
+                        sql_insert = f'''INSERT INTO {cls.get_table_name()}
+                                        ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
+                                         [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
+                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
+                        affected_rows = db.execute_insert(sql_insert, (
+                            data_hash_name, market_listing_item_name, weapon_type, weapon_name,
+                            item_name, float_range, rarity, icon_url, icon_from, classid, instanceid
+                        ))
+
+                        if affected_rows > 0:
+                            success_count += 1
+                            insert_count += 1
+                            print(f"✅ 插入新Steam数据: steam_hash_name={data_hash_name}")
+
+                except Exception as e:
+                    print(f"处理Steam数据失败: {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
                     continue
-
-                # 先查询记录是否存在
-                existing_records = cls.find_by_steam_hash_name(data_hash_name)
-
-                if existing_records:
-                    # 记录已存在，执行更新操作（更新所有字段）
-                    sql_update = f'''UPDATE {cls.get_table_name()}
-                                    SET [market_listing_item_name] = ?,
-                                        [weapon_type] = ?,
-                                        [weapon_name] = ?,
-                                        [item_name] = ?,
-                                        [float_range] = ?,
-                                        [Rarity] = ?,
-                                        [icon_url] = ?,
-                                        [icon_from] = ?,
-                                        [classid] = ?,
-                                        [instanceid] = ?
-                                    WHERE [steam_hash_name] = ?'''
-                    affected_rows = db.execute_update(sql_update, (
-                        market_listing_item_name, weapon_type, weapon_name, item_name,
-                        float_range, rarity, icon_url, icon_from, classid, instanceid,
-                        data_hash_name
-                    ))
-
-                    if affected_rows > 0:
-                        success_count += 1
-                        update_count += 1
-                        print(f"✅ 更新Steam数据: steam_hash_name={data_hash_name}")
-                else:
-                    # 使用 INSERT 插入新记录
-                    sql_insert = f'''INSERT INTO {cls.get_table_name()}
-                                    ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
-                                     [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
-                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
-                    affected_rows = db.execute_insert(sql_insert, (
-                        data_hash_name, market_listing_item_name, weapon_type, weapon_name,
-                        item_name, float_range, rarity, icon_url, icon_from, classid, instanceid
-                    ))
-
-                    if affected_rows > 0:
-                        success_count += 1
-                        insert_count += 1
-                        print(f"✅ 插入新Steam数据: steam_hash_name={data_hash_name}")
-
-            except Exception as e:
-                print(f"处理Steam数据失败: {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
 
         print(f"Steam更新完成: 总成功 {success_count} 条 (更新 {update_count} 条, 插入 {insert_count} 条), 跳过 {skip_count} 条")
         return success_count
@@ -675,74 +678,75 @@ class WeaponClassIDModel(BaseModel):
             'item_name', 'float_range', 'Rarity'
         ]
 
-        for weapon_data in weapon_list:
-            try:
-                data_hash_name = weapon_data.get('data_hash_name')
-                classid = weapon_data.get('classid', '')
-                instanceid = weapon_data.get('instanceid', '')
-                icon_url = weapon_data.get('icon_url', '')
-                icon_from = weapon_data.get('icon_from') or ('steam' if icon_url else None)
+        with db.transaction():
+            for weapon_data in weapon_list:
+                try:
+                    data_hash_name = weapon_data.get('data_hash_name')
+                    classid = weapon_data.get('classid', '')
+                    instanceid = weapon_data.get('instanceid', '')
+                    icon_url = weapon_data.get('icon_url', '')
+                    icon_from = weapon_data.get('icon_from') or ('steam' if icon_url else None)
 
-                if not data_hash_name:
-                    skip_count += 1
+                    if not data_hash_name:
+                        skip_count += 1
+                        continue
+
+                    existing_records = cls.find_by_steam_hash_name(data_hash_name)
+
+                    if existing_records:
+                        existing = existing_records[0]
+
+                        # 映射ID 是本次采集的目标，直接覆盖
+                        set_fields = ["[classid] = ?", "[instanceid] = ?"]
+                        params = [classid, instanceid]
+
+                        for field in fill_if_empty_fields:
+                            value = weapon_data.get(field)
+                            if value and not getattr(existing, field, None):
+                                set_fields.append(f"[{field}] = ?")
+                                params.append(value)
+
+                        # 只有原记录没有图标时才补 Steam 图标
+                        if icon_url and not getattr(existing, 'icon_url', None):
+                            set_fields.extend(["[icon_url] = ?", "[icon_from] = ?"])
+                            params.extend([icon_url, icon_from])
+
+                        params.append(data_hash_name)
+                        sql_update = f'''UPDATE {cls.get_table_name()}
+                                        SET {", ".join(set_fields)}
+                                        WHERE [steam_hash_name] = ?'''
+                        affected_rows = db.execute_update(sql_update, tuple(params))
+
+                        if affected_rows > 0:
+                            success_count += 1
+                            update_count += 1
+                            print(f"✅ 更新Steam映射ID: steam_hash_name={data_hash_name}, classid={classid}, instanceid={instanceid}")
+                    else:
+                        sql_insert = f'''INSERT INTO {cls.get_table_name()}
+                                        ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
+                                         [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
+                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
+                        affected_rows = db.execute_insert(sql_insert, (
+                            data_hash_name,
+                            weapon_data.get('market_listing_item_name', ''),
+                            weapon_data.get('weapon_type', ''),
+                            weapon_data.get('weapon_name', ''),
+                            weapon_data.get('item_name', ''),
+                            weapon_data.get('float_range', ''),
+                            weapon_data.get('Rarity', ''),
+                            icon_url, icon_from, classid, instanceid
+                        ))
+
+                        if affected_rows > 0:
+                            success_count += 1
+                            insert_count += 1
+                            print(f"✅ 插入Steam映射ID: steam_hash_name={data_hash_name}, classid={classid}, instanceid={instanceid}")
+
+                except Exception as e:
+                    print(f"处理Steam映射ID失败: {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
                     continue
-
-                existing_records = cls.find_by_steam_hash_name(data_hash_name)
-
-                if existing_records:
-                    existing = existing_records[0]
-
-                    # 映射ID 是本次采集的目标，直接覆盖
-                    set_fields = ["[classid] = ?", "[instanceid] = ?"]
-                    params = [classid, instanceid]
-
-                    for field in fill_if_empty_fields:
-                        value = weapon_data.get(field)
-                        if value and not getattr(existing, field, None):
-                            set_fields.append(f"[{field}] = ?")
-                            params.append(value)
-
-                    # 只有原记录没有图标时才补 Steam 图标
-                    if icon_url and not getattr(existing, 'icon_url', None):
-                        set_fields.extend(["[icon_url] = ?", "[icon_from] = ?"])
-                        params.extend([icon_url, icon_from])
-
-                    params.append(data_hash_name)
-                    sql_update = f'''UPDATE {cls.get_table_name()}
-                                    SET {", ".join(set_fields)}
-                                    WHERE [steam_hash_name] = ?'''
-                    affected_rows = db.execute_update(sql_update, tuple(params))
-
-                    if affected_rows > 0:
-                        success_count += 1
-                        update_count += 1
-                        print(f"✅ 更新Steam映射ID: steam_hash_name={data_hash_name}, classid={classid}, instanceid={instanceid}")
-                else:
-                    sql_insert = f'''INSERT INTO {cls.get_table_name()}
-                                    ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
-                                     [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
-                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
-                    affected_rows = db.execute_insert(sql_insert, (
-                        data_hash_name,
-                        weapon_data.get('market_listing_item_name', ''),
-                        weapon_data.get('weapon_type', ''),
-                        weapon_data.get('weapon_name', ''),
-                        weapon_data.get('item_name', ''),
-                        weapon_data.get('float_range', ''),
-                        weapon_data.get('Rarity', ''),
-                        icon_url, icon_from, classid, instanceid
-                    ))
-
-                    if affected_rows > 0:
-                        success_count += 1
-                        insert_count += 1
-                        print(f"✅ 插入Steam映射ID: steam_hash_name={data_hash_name}, classid={classid}, instanceid={instanceid}")
-
-            except Exception as e:
-                print(f"处理Steam映射ID失败: {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
 
         print(f"Steam映射ID写入完成: 总成功 {success_count} 条 (更新 {update_count} 条, 插入 {insert_count} 条), 跳过 {skip_count} 条")
         return success_count
@@ -760,50 +764,51 @@ class WeaponClassIDModel(BaseModel):
         insert_count = 0
         db = cls().db
 
-        for weapon_data in weapon_list:
-            try:
-                data_hash_name = weapon_data.get('data_hash_name')
-                market_listing_item_name = weapon_data.get('market_listing_item_name')
-                weapon_type = weapon_data.get('weapon_type', '')
-                weapon_name = weapon_data.get('weapon_name', '')
-                item_name = weapon_data.get('item_name', '')
-                float_range = weapon_data.get('float_range', '')
-                rarity = weapon_data.get('Rarity', '')
-                icon_url = weapon_data.get('icon_url', '')
-                icon_from = weapon_data.get('icon_from', '')
-                classid = weapon_data.get('classid', '')
-                instanceid = weapon_data.get('instanceid', '')
+        with db.transaction():
+            for weapon_data in weapon_list:
+                try:
+                    data_hash_name = weapon_data.get('data_hash_name')
+                    market_listing_item_name = weapon_data.get('market_listing_item_name')
+                    weapon_type = weapon_data.get('weapon_type', '')
+                    weapon_name = weapon_data.get('weapon_name', '')
+                    item_name = weapon_data.get('item_name', '')
+                    float_range = weapon_data.get('float_range', '')
+                    rarity = weapon_data.get('Rarity', '')
+                    icon_url = weapon_data.get('icon_url', '')
+                    icon_from = weapon_data.get('icon_from', '')
+                    classid = weapon_data.get('classid', '')
+                    instanceid = weapon_data.get('instanceid', '')
 
-                if not data_hash_name:
-                    skip_count += 1
+                    if not data_hash_name:
+                        skip_count += 1
+                        continue
+
+                    # 先查询记录是否存在，存在则直接跳过，不做更新
+                    existing_records = cls.find_by_steam_hash_name(data_hash_name)
+                    if existing_records:
+                        skip_count += 1
+                        continue
+
+                    # 只对不存在的记录做 INSERT 插入新记录
+                    sql_insert = f'''INSERT INTO {cls.get_table_name()}
+                                    ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
+                                     [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
+                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
+                    affected_rows = db.execute_insert(sql_insert, (
+                        data_hash_name, market_listing_item_name, weapon_type, weapon_name,
+                        item_name, float_range, rarity, icon_url, icon_from, classid, instanceid
+                    ))
+
+                    if affected_rows > 0:
+                        success_count += 1
+                        insert_count += 1
+                        print(f"✅ 插入新Steam数据(仅不存在时): steam_hash_name={data_hash_name}")
+
+                except Exception as e:
+                    print(f"处理Steam插入数据失败(仅不存在时): {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
                     continue
-
-                # 先查询记录是否存在，存在则直接跳过，不做更新
-                existing_records = cls.find_by_steam_hash_name(data_hash_name)
-                if existing_records:
-                    skip_count += 1
-                    continue
-
-                # 只对不存在的记录做 INSERT 插入新记录
-                sql_insert = f'''INSERT INTO {cls.get_table_name()}
-                                ([steam_hash_name], [market_listing_item_name], [weapon_type], [weapon_name],
-                                 [item_name], [float_range], [Rarity], [icon_url], [icon_from], [classid], [instanceid])
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'''
-                affected_rows = db.execute_insert(sql_insert, (
-                    data_hash_name, market_listing_item_name, weapon_type, weapon_name,
-                    item_name, float_range, rarity, icon_url, icon_from, classid, instanceid
-                ))
-
-                if affected_rows > 0:
-                    success_count += 1
-                    insert_count += 1
-                    print(f"✅ 插入新Steam数据(仅不存在时): steam_hash_name={data_hash_name}")
-
-            except Exception as e:
-                print(f"处理Steam插入数据失败(仅不存在时): {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
 
         print(f"Steam插入(仅不存在)完成: 实际插入 {success_count} 条, 跳过 {skip_count} 条")
         return success_count

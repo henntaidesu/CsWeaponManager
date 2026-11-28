@@ -129,37 +129,38 @@ class IgxeProductModel(BaseModel):
         skip_count = 0
         db = cls().db
 
-        for product_data in product_list:
-            try:
-                product_id = product_data.get('product_id')
-                if not product_id:
-                    skip_count += 1
+        with db.transaction():
+            for product_data in product_list:
+                try:
+                    product_id = product_data.get('product_id')
+                    if not product_id:
+                        skip_count += 1
+                        continue
+
+                    values = [product_data.get(column) for column in columns]
+
+                    if cls.find_by_product_id(product_id):
+                        set_clause = ', '.join(f"[{column}] = ?" for column in columns)
+                        sql_update = f'''UPDATE {cls.get_table_name()}
+                                         SET {set_clause}
+                                         WHERE [product_id] = ?'''
+                        # 值没变时 affected_rows 为 0，但记录已是目标状态，同样算成功，
+                        # 否则重复同步时统计数会大幅偏低
+                        db.execute_update(sql_update, tuple(values + [product_id]))
+                        success_count += 1
+                        update_count += 1
+                    else:
+                        column_clause = ', '.join(f"[{column}]" for column in ['product_id'] + columns)
+                        placeholders = ', '.join(['?'] * (len(columns) + 1))
+                        sql_insert = f'''INSERT INTO {cls.get_table_name()}
+                                         ({column_clause}) VALUES ({placeholders})'''
+                        db.execute_insert(sql_insert, tuple([product_id] + values))
+                        success_count += 1
+                        insert_count += 1
+
+                except Exception as e:
+                    print(f"处理IGXE饰品映射失败: product_id={product_data.get('product_id')}, 错误: {e}")
                     continue
-
-                values = [product_data.get(column) for column in columns]
-
-                if cls.find_by_product_id(product_id):
-                    set_clause = ', '.join(f"[{column}] = ?" for column in columns)
-                    sql_update = f'''UPDATE {cls.get_table_name()}
-                                     SET {set_clause}
-                                     WHERE [product_id] = ?'''
-                    # 值没变时 affected_rows 为 0，但记录已是目标状态，同样算成功，
-                    # 否则重复同步时统计数会大幅偏低
-                    db.execute_update(sql_update, tuple(values + [product_id]))
-                    success_count += 1
-                    update_count += 1
-                else:
-                    column_clause = ', '.join(f"[{column}]" for column in ['product_id'] + columns)
-                    placeholders = ', '.join(['?'] * (len(columns) + 1))
-                    sql_insert = f'''INSERT INTO {cls.get_table_name()}
-                                     ({column_clause}) VALUES ({placeholders})'''
-                    db.execute_insert(sql_insert, tuple([product_id] + values))
-                    success_count += 1
-                    insert_count += 1
-
-            except Exception as e:
-                print(f"处理IGXE饰品映射失败: product_id={product_data.get('product_id')}, 错误: {e}")
-                continue
 
         print(f"IGXE饰品映射入库完成: 总成功 {success_count} 条 "
               f"(插入 {insert_count} 条, 更新 {update_count} 条), 跳过 {skip_count} 条")

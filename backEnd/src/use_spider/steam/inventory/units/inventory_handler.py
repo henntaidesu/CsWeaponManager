@@ -237,64 +237,66 @@ class InventoryHandler:
             price_filled_count = price_not_filled_count = 0
             failed_items = []
 
-            for item_data in items:
-                try:
-                    record, weapon_float = _build_inventory_record(item_data, steam_id)
-                    assetid = item_data.get('assetid')
-                    existing_record = SteamInventoryModel.find_by_assetid(assetid)
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for item_data in items:
+                    try:
+                        record, weapon_float = _build_inventory_record(item_data, steam_id)
+                        assetid = item_data.get('assetid')
+                        existing_record = SteamInventoryModel.find_by_assetid(assetid)
 
-                    buy_price = item_data.get('buy_price')
-                    order_time = item_data.get('order_time')
-                    steam_hash_name = record.steam_hash_name
-                    price_auto_filled = False
+                        buy_price = item_data.get('buy_price')
+                        order_time = item_data.get('order_time')
+                        steam_hash_name = record.steam_hash_name
+                        price_auto_filled = False
 
-                    if buy_price is None or buy_price in ('', 'None'):
-                        if existing_record and existing_record.buy_price:
-                            buy_price = existing_record.buy_price
-                        else:
-                            auto_price = _get_auto_price(record.item_name)
-                            if auto_price is not None:
-                                buy_price = auto_price
-                                price_auto_filled = True
+                        if buy_price is None or buy_price in ('', 'None'):
+                            if existing_record and existing_record.buy_price:
+                                buy_price = existing_record.buy_price
                             else:
-                                buy_price_from_db = _get_price_from_buy_table(record.item_name, weapon_float, order_time, steam_hash_name)
-                                if buy_price_from_db is not None:
-                                    buy_price = buy_price_from_db
+                                auto_price = _get_auto_price(record.item_name)
+                                if auto_price is not None:
+                                    buy_price = auto_price
                                     price_auto_filled = True
-                            if price_auto_filled:
-                                price_filled_count += 1
+                                else:
+                                    buy_price_from_db = _get_price_from_buy_table(record.item_name, weapon_float, order_time, steam_hash_name)
+                                    if buy_price_from_db is not None:
+                                        buy_price = buy_price_from_db
+                                        price_auto_filled = True
+                                if price_auto_filled:
+                                    price_filled_count += 1
+                                else:
+                                    price_not_filled_count += 1
+
+                        record.buy_price = buy_price
+                        record.if_inventory = '1'
+
+                        if existing_record:
+                            from src.db_manager.database import DatabaseManager
+                            db = DatabaseManager()
+                            update_sql = f"UPDATE {SteamInventoryModel.get_table_name()} SET instanceid=?, classid=?, item_name=?, weapon_name=?, float_range=?, weapon_type=?, weapon_float=?, remark=?, data_user=?, buy_price=?, steam_hash_name=?, rename=?, sticker=?, pendant=?, if_inventory='1' WHERE assetid=?"
+                            affected = db.execute_update(update_sql, (record.instanceid, record.classid, record.item_name, record.weapon_name, record.float_range, record.weapon_type, record.weapon_float, record.remark, steam_id, record.buy_price, record.steam_hash_name, record.rename, record.sticker, record.pendant, assetid))
+                            if affected > 0:
+                                success_count += 1
+                                update_count += 1
                             else:
-                                price_not_filled_count += 1
-
-                    record.buy_price = buy_price
-                    record.if_inventory = '1'
-
-                    if existing_record:
-                        from src.db_manager.database import DatabaseManager
-                        db = DatabaseManager()
-                        update_sql = f"UPDATE {SteamInventoryModel.get_table_name()} SET instanceid=?, classid=?, item_name=?, weapon_name=?, float_range=?, weapon_type=?, weapon_float=?, remark=?, data_user=?, buy_price=?, steam_hash_name=?, rename=?, sticker=?, pendant=?, if_inventory='1' WHERE assetid=?"
-                        affected = db.execute_update(update_sql, (record.instanceid, record.classid, record.item_name, record.weapon_name, record.float_range, record.weapon_type, record.weapon_float, record.remark, steam_id, record.buy_price, record.steam_hash_name, record.rename, record.sticker, record.pendant, assetid))
-                        if affected > 0:
-                            success_count += 1
-                            update_count += 1
+                                fail_count += 1
+                                failed_items.append({'assetid': assetid, 'reason': '更新失败'})
                         else:
-                            fail_count += 1
-                            failed_items.append({'assetid': assetid, 'reason': '更新失败'})
-                    else:
-                        saved = record.save()
-                        if saved:
-                            success_count += 1
-                            insert_count += 1
-                            if item_data.get('classid') == '3604678661':
-                                from src.db_manager.database import DatabaseManager
-                                db = DatabaseManager()
-                                db.execute_update(f"UPDATE {SteamInventoryModel.get_table_name()} SET item_name=?, weapon_float=? WHERE assetid=?", (record.item_name, record.weapon_float, assetid))
-                        else:
-                            fail_count += 1
-                            failed_items.append({'assetid': assetid, 'reason': '插入失败'})
-                except Exception as e:
-                    fail_count += 1
-                    failed_items.append({'assetid': item_data.get('assetid'), 'reason': str(e)})
+                            saved = record.save()
+                            if saved:
+                                success_count += 1
+                                insert_count += 1
+                                if item_data.get('classid') == '3604678661':
+                                    from src.db_manager.database import DatabaseManager
+                                    db = DatabaseManager()
+                                    db.execute_update(f"UPDATE {SteamInventoryModel.get_table_name()} SET item_name=?, weapon_float=? WHERE assetid=?", (record.item_name, record.weapon_float, assetid))
+                            else:
+                                fail_count += 1
+                                failed_items.append({'assetid': assetid, 'reason': '插入失败'})
+                    except Exception as e:
+                        fail_count += 1
+                        failed_items.append({'assetid': item_data.get('assetid'), 'reason': str(e)})
 
             return jsonify({'success': True, 'message': '批量更新完成', 'data': {'success_count': success_count, 'update_count': update_count, 'insert_count': insert_count, 'removed_count': removed_count, 'fail_count': fail_count, 'total': len(items), 'price_filled_count': price_filled_count, 'price_not_filled_count': price_not_filled_count, 'failed_items': failed_items or None}}), 200
         except Exception as e:
@@ -379,23 +381,24 @@ class InventoryHandler:
             from src.db_manager.database import DatabaseManager
             db = DatabaseManager()
             success_count = failed_count = 0
-            for item in weapon_list:
-                try:
-                    assetid = item.get('assetid')
-                    instanceid = item.get('instanceid')
-                    buff_price = item.get('buff_price')
-                    steam_price = item.get('steam_price')
-                    if not assetid:
+            with db.transaction():
+                for item in weapon_list:
+                    try:
+                        assetid = item.get('assetid')
+                        instanceid = item.get('instanceid')
+                        buff_price = item.get('buff_price')
+                        steam_price = item.get('steam_price')
+                        if not assetid:
+                            failed_count += 1
+                            continue
+                        sql = "UPDATE steam_inventory SET buff_price = ?, steam_price = ? WHERE assetid = ? AND instanceid = ?"
+                        affected = db.execute_update(sql, (buff_price, steam_price, assetid, instanceid))
+                        if affected > 0:
+                            success_count += 1
+                        else:
+                            failed_count += 1
+                    except Exception:
                         failed_count += 1
-                        continue
-                    sql = "UPDATE steam_inventory SET buff_price = ?, steam_price = ? WHERE assetid = ? AND instanceid = ?"
-                    affected = db.execute_update(sql, (buff_price, steam_price, assetid, instanceid))
-                    if affected > 0:
-                        success_count += 1
-                    else:
-                        failed_count += 1
-                except Exception:
-                    failed_count += 1
 
             return jsonify({
                 'success': True,
@@ -423,25 +426,26 @@ class InventoryHandler:
             db = DatabaseManager()
             success_count = failed_count = 0
             error_messages = []
-            for item in weapon_list:
-                try:
-                    assetid = item.get('assetid')
-                    instanceid = item.get('instanceid')
-                    yyyp_price = item.get('yyyp_price')
-                    steam_price = item.get('steam_price')
-                    if not assetid:
+            with db.transaction():
+                for item in weapon_list:
+                    try:
+                        assetid = item.get('assetid')
+                        instanceid = item.get('instanceid')
+                        yyyp_price = item.get('yyyp_price')
+                        steam_price = item.get('steam_price')
+                        if not assetid:
+                            failed_count += 1
+                            continue
+                        sql = "UPDATE steam_inventory SET yyyp_price = ?, steam_price = ? WHERE assetid = ? AND instanceid = ?"
+                        affected = db.execute_update(sql, (yyyp_price, steam_price, assetid, instanceid))
+                        if affected > 0:
+                            success_count += 1
+                        else:
+                            failed_count += 1
+                            error_messages.append(f"assetid={assetid} 未找到匹配记录")
+                    except Exception as ex:
                         failed_count += 1
-                        continue
-                    sql = "UPDATE steam_inventory SET yyyp_price = ?, steam_price = ? WHERE assetid = ? AND instanceid = ?"
-                    affected = db.execute_update(sql, (yyyp_price, steam_price, assetid, instanceid))
-                    if affected > 0:
-                        success_count += 1
-                    else:
-                        failed_count += 1
-                        error_messages.append(f"assetid={assetid} 未找到匹配记录")
-                except Exception as ex:
-                    failed_count += 1
-                    error_messages.append(str(ex))
+                        error_messages.append(str(ex))
 
             return jsonify({
                 'success': True,

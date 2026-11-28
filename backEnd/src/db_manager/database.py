@@ -368,6 +368,9 @@ class DatabaseManager:
             # 用于回收已退出线程遗留的连接（Flask 每个请求一个线程，线程结束后连接不会自动关闭）
             self._mysql_registry = {}
             self._mysql_registry_lock = threading.Lock()
+            # SQLite 线程本地连接登记表，结构同上（线程内复用连接，不再每条 SQL 开关一次）
+            self._sqlite_registry = {}
+            self._sqlite_registry_lock = threading.Lock()
             self.initialized = True
             self._load_backend_config()
             self._setup_database()
@@ -405,13 +408,14 @@ class DatabaseManager:
         """
         self._backend_generation += 1
         self._collation = None  # 排序规则随服务器变化，需要重新探测
-        conn = getattr(self._local, 'mysql_conn', None)
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-            self._local.mysql_conn = None
+        for attr in ('mysql_conn', 'sqlite_conn'):
+            conn = getattr(self._local, attr, None)
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                setattr(self._local, attr, None)
 
     def reconfigure(self):
         """重新读取引导配置并重置连接（用于运行时切换后端，无需重启）"""
@@ -451,11 +455,8 @@ class DatabaseManager:
                 self._setup_database()
             return
         with self.get_connection() as conn:
+            # journal_mode=WAL 写进数据库文件，一次即可；其余连接级 PRAGMA 在 _get_sqlite_conn 中每条连接设置
             conn.execute('PRAGMA journal_mode=WAL')
-            conn.execute('PRAGMA synchronous=NORMAL')
-            conn.execute('PRAGMA cache_size=1000')
-            conn.execute('PRAGMA temp_store=MEMORY')
-            conn.execute('PRAGMA foreign_keys=ON')
             conn.commit()
 
     def mysql_collation(self) -> str:
@@ -504,7 +505,7 @@ class DatabaseManager:
                 except Exception:
                     pass
                 self._local.mysql_conn = None
-        self._sweep_dead_mysql_conns()
+        self._sweep_dead_conns()
         import pymysql
         conn = pymysql.connect(
             host=self.mysql_config['host'],
@@ -534,15 +535,45 @@ class DatabaseManager:
             self._mysql_registry[current.ident] = (weakref.ref(current), conn)
         return conn
 
-    def _sweep_dead_mysql_conns(self):
-        """关闭已退出线程遗留的 MySQL 连接（线程本地变量无法被其他线程访问，只能靠登记表回收）"""
+    def _get_sqlite_conn(self):
+        """获取线程本地的 SQLite 连接（同一线程内复用；后端热切换 / 恢复备份后丢弃旧连接）"""
+        conn = getattr(self._local, 'sqlite_conn', None)
+        if conn is not None and (getattr(self._local, 'sqlite_gen', None) != self._backend_generation
+                                 or getattr(self._local, 'sqlite_path', None) != self.db_path):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            conn = None
+            self._local.sqlite_conn = None
+        if conn is not None:
+            return conn
+        self._sweep_dead_conns()
+        conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
+        # 连接级 PRAGMA 每条连接都要设置（以前只在启动时那条连接上生效，后续连接都是默认值）
+        conn.execute('PRAGMA synchronous=NORMAL')
+        conn.execute('PRAGMA cache_size=1000')
+        conn.execute('PRAGMA temp_store=MEMORY')
+        conn.execute('PRAGMA foreign_keys=ON')
+        self._local.sqlite_conn = conn
+        self._local.sqlite_gen = self._backend_generation
+        self._local.sqlite_path = self.db_path
+        current = threading.current_thread()
+        with self._sqlite_registry_lock:
+            self._sqlite_registry[current.ident] = (weakref.ref(current), conn)
+        return conn
+
+    def _sweep_dead_conns(self):
+        """关闭已退出线程遗留的连接（线程本地变量无法被其他线程访问，只能靠登记表回收）"""
         dead = []
-        with self._mysql_registry_lock:
-            for ident, (thread_ref, conn) in list(self._mysql_registry.items()):
-                thread = thread_ref()
-                if thread is None or not thread.is_alive():
-                    dead.append(conn)
-                    del self._mysql_registry[ident]
+        for registry, lock in ((self._mysql_registry, self._mysql_registry_lock),
+                               (self._sqlite_registry, self._sqlite_registry_lock)):
+            with lock:
+                for ident, (thread_ref, conn) in list(registry.items()):
+                    thread = thread_ref()
+                    if thread is None or not thread.is_alive():
+                        dead.append(conn)
+                        del registry[ident]
         for conn in dead:
             try:
                 conn.close()
@@ -551,44 +582,105 @@ class DatabaseManager:
 
     def close_thread_connection(self):
         """
-        关闭当前线程持有的 MySQL 连接（SQLite 每次操作都会关闭连接，无需处理）。
-        建议在 Flask 中注册：
+        关闭当前线程持有的数据库连接（MySQL / SQLite 都是线程内复用的）。
+        已在 backEnd.py 中注册：
             @app.teardown_request
             def _close_db(exc): DatabaseManager().close_thread_connection()
         """
-        conn = getattr(self._local, 'mysql_conn', None)
-        self._local.mysql_conn = None
-        with self._mysql_registry_lock:
-            entry = self._mysql_registry.get(threading.get_ident())
-            if entry is not None and entry[1] is conn:
-                del self._mysql_registry[threading.get_ident()]
-        if conn is not None:
+        ident = threading.get_ident()
+        for attr, registry, lock in (('mysql_conn', self._mysql_registry, self._mysql_registry_lock),
+                                     ('sqlite_conn', self._sqlite_registry, self._sqlite_registry_lock)):
+            conn = getattr(self._local, attr, None)
+            setattr(self._local, attr, None)
+            with lock:
+                entry = registry.get(ident)
+                if entry is not None and entry[1] is conn:
+                    del registry[ident]
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def _in_transaction(self) -> bool:
+        """当前线程是否处于 transaction() 块中"""
+        return getattr(self._local, 'tx_depth', 0) > 0
+
+    def _commit(self, conn):
+        """单条语句执行后的提交：处于 transaction() 中时推迟到事务结束统一提交"""
+        if not self._in_transaction():
+            conn.commit()
+
+    @contextmanager
+    def transaction(self):
+        """
+        把块内的所有写入合并成一个事务，结束时只提交一次（异常时整体回滚）。
+
+        块内照常调用 execute_update / execute_insert / model.save() 等即可，
+        它们会复用同一条连接且不再逐条 commit。可嵌套，嵌套时并入最外层事务。
+        块内单条语句失败（被调用方捕获，如 save() 返回 False）不影响其他语句，
+        与原来逐条提交时「成功几条算几条」的语义一致。
+
+        注意：SQLite 在事务期间持有写锁，块内不要做网络请求等耗时操作。
+
+            with DatabaseManager().transaction():
+                for record in records:
+                    record.save()
+        """
+        if self._in_transaction():
+            self._local.tx_depth += 1
             try:
-                conn.close()
+                yield
+            finally:
+                self._local.tx_depth -= 1
+            return
+
+        migration_gate.ensure_allowed()
+        conn = self._get_mysql_conn() if self.db_type == 'mysql' else self._get_sqlite_conn()
+        self._local.tx_conn = conn
+        self._local.tx_depth = 1
+        try:
+            yield
+            conn.commit()
+        except BaseException:
+            try:
+                conn.rollback()
             except Exception:
                 pass
+            raise
+        finally:
+            self._local.tx_depth = 0
+            self._local.tx_conn = None
 
     @contextmanager
     def get_connection(self):
         """获取数据库连接上下文管理器（迁移期间只允许迁移线程访问）"""
+        if self._in_transaction():
+            # 事务中：复用事务连接，提交 / 回滚由 transaction() 统一负责
+            yield self._local.tx_conn
+            return
         migration_gate.ensure_allowed()
-        if self.db_type == 'mysql':
-            conn = self._get_mysql_conn()
-            try:
-                yield conn
-            except Exception:
+        conn = self._get_mysql_conn() if self.db_type == 'mysql' else self._get_sqlite_conn()
+        # 同一线程嵌套 get_connection 拿到的是同一条连接，只在最外层做回滚收尾，
+        # 否则内层（如外层写入过程中调用 get_table_columns）会把外层未提交的写入回滚掉
+        depth = getattr(self._local, 'conn_depth', 0)
+        self._local.conn_depth = depth + 1
+        try:
+            yield conn
+        except Exception:
+            if depth == 0:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
-                raise
-            # MySQL 连接复用，不在此关闭
+            raise
         else:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
-            try:
-                yield conn
-            finally:
-                conn.close()
+            # 连接是复用的，调用方没提交的写入按以前「关闭连接即回滚」的行为丢弃，
+            # 避免残留的隐式事务一直占着 SQLite 写锁
+            if depth == 0 and self.db_type != 'mysql' and conn.in_transaction:
+                conn.rollback()
+        finally:
+            self._local.conn_depth = depth
 
     def _prep(self, sql: str, params) -> str:
         """根据后端翻译 SQL（MySQL 模式下转换方言）"""
@@ -613,7 +705,7 @@ class DatabaseManager:
             if self.db_type == 'mysql':
                 # autocommit=False 下只读不提交会让长生命周期线程一直停留在旧快照（REPEATABLE READ），
                 # 查询后提交以结束读事务，下次查询能看到其他连接已提交的数据
-                conn.commit()
+                self._commit(conn)
             return rows
 
     def execute_update(self, sql: str, params: tuple = ()) -> int:
@@ -625,7 +717,7 @@ class DatabaseManager:
                 cursor.execute(tsql, params)
             else:
                 cursor.execute(tsql)
-            conn.commit()
+            self._commit(conn)
             return cursor.rowcount
 
     def execute_insert(self, sql: str, params: tuple = ()) -> Optional[int]:
@@ -637,7 +729,7 @@ class DatabaseManager:
                 cursor.execute(tsql, params)
             else:
                 cursor.execute(tsql)
-            conn.commit()
+            self._commit(conn)
             return cursor.lastrowid
 
     def execute_many(self, sql: str, params_list: List[tuple]) -> int:
@@ -646,7 +738,7 @@ class DatabaseManager:
             cursor = conn.cursor()
             tsql = self._prep(sql, params_list[0] if params_list else ())
             cursor.executemany(tsql, params_list)
-            conn.commit()
+            self._commit(conn)
             return cursor.rowcount
 
     # --------------------------------------------------------

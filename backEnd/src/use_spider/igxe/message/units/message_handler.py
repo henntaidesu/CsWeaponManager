@@ -88,12 +88,14 @@ class MessageHandler:
 
             data_user = data.get('data_user')
             saved = 0
-            for item in messages:
-                if not isinstance(item, dict):
-                    continue
-                record = _build_record(item, data_user)
-                if record is not None and record.save():
-                    saved += 1
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for item in messages:
+                    if not isinstance(item, dict):
+                        continue
+                    record = _build_record(item, data_user)
+                    if record is not None and record.save():
+                        saved += 1
 
             return jsonify({
                 "success": True,

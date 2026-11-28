@@ -100,58 +100,59 @@ class YyypWeaponPriceHistoryModel(BaseModel):
         success_count = 0
         db = cls().db
 
-        for record in price_records:
-            try:
-                yyyp_id = record.get('yyyp_id')
-                yyyp_price = record.get('yyyp_price')
-                yyyp_rent = record.get('yyyp_rent')
-                yyyp_on_sale_count = record.get('yyyp_on_sale_count')
-                yyyp_on_lease_count = record.get('yyyp_on_lease_count')
-                record_time = record.get('record_time')
+        with db.transaction():
+            for record in price_records:
+                try:
+                    yyyp_id = record.get('yyyp_id')
+                    yyyp_price = record.get('yyyp_price')
+                    yyyp_rent = record.get('yyyp_rent')
+                    yyyp_on_sale_count = record.get('yyyp_on_sale_count')
+                    yyyp_on_lease_count = record.get('yyyp_on_lease_count')
+                    record_time = record.get('record_time')
 
-                if not yyyp_id or not record_time:
-                    print(f"价格记录缺少必要字段，跳过: {record}")
+                    if not yyyp_id or not record_time:
+                        print(f"价格记录缺少必要字段，跳过: {record}")
+                        continue
+
+                    # 类型转换：确保价格和租金为float，数量为int
+                    try:
+                        yyyp_price = float(yyyp_price) if yyyp_price is not None and yyyp_price != '' else None
+                    except (ValueError, TypeError):
+                        yyyp_price = None
+
+                    try:
+                        yyyp_rent = float(yyyp_rent) if yyyp_rent is not None and yyyp_rent != '' else None
+                    except (ValueError, TypeError):
+                        yyyp_rent = None
+
+                    try:
+                        yyyp_on_sale_count = int(yyyp_on_sale_count) if yyyp_on_sale_count is not None and yyyp_on_sale_count != '' else None
+                    except (ValueError, TypeError):
+                        yyyp_on_sale_count = None
+
+                    try:
+                        yyyp_on_lease_count = int(yyyp_on_lease_count) if yyyp_on_lease_count is not None and yyyp_on_lease_count != '' else None
+                    except (ValueError, TypeError):
+                        yyyp_on_lease_count = None
+
+                    sql_insert = f'''INSERT INTO {cls.get_table_name()}
+                                    ([yyyp_id], [yyyp_price], [yyyp_rent], [yyyp_on_sale_count],
+                                     [yyyp_on_lease_count], [record_time])
+                                    VALUES (?, ?, ?, ?, ?, ?)'''
+
+                    affected_rows = db.execute_insert(sql_insert, (
+                        yyyp_id, yyyp_price, yyyp_rent,
+                        yyyp_on_sale_count, yyyp_on_lease_count, record_time
+                    ))
+
+                    if affected_rows > 0:
+                        success_count += 1
+
+                except Exception as e:
+                    print(f"插入价格历史记录失败: yyyp_id={record.get('yyyp_id')}, 错误: {e}")
+                    import traceback
+                    print(f"错误堆栈: {traceback.format_exc()}")
                     continue
-
-                # 类型转换：确保价格和租金为float，数量为int
-                try:
-                    yyyp_price = float(yyyp_price) if yyyp_price is not None and yyyp_price != '' else None
-                except (ValueError, TypeError):
-                    yyyp_price = None
-
-                try:
-                    yyyp_rent = float(yyyp_rent) if yyyp_rent is not None and yyyp_rent != '' else None
-                except (ValueError, TypeError):
-                    yyyp_rent = None
-
-                try:
-                    yyyp_on_sale_count = int(yyyp_on_sale_count) if yyyp_on_sale_count is not None and yyyp_on_sale_count != '' else None
-                except (ValueError, TypeError):
-                    yyyp_on_sale_count = None
-
-                try:
-                    yyyp_on_lease_count = int(yyyp_on_lease_count) if yyyp_on_lease_count is not None and yyyp_on_lease_count != '' else None
-                except (ValueError, TypeError):
-                    yyyp_on_lease_count = None
-
-                sql_insert = f'''INSERT INTO {cls.get_table_name()}
-                                ([yyyp_id], [yyyp_price], [yyyp_rent], [yyyp_on_sale_count],
-                                 [yyyp_on_lease_count], [record_time])
-                                VALUES (?, ?, ?, ?, ?, ?)'''
-
-                affected_rows = db.execute_insert(sql_insert, (
-                    yyyp_id, yyyp_price, yyyp_rent,
-                    yyyp_on_sale_count, yyyp_on_lease_count, record_time
-                ))
-
-                if affected_rows > 0:
-                    success_count += 1
-
-            except Exception as e:
-                print(f"插入价格历史记录失败: yyyp_id={record.get('yyyp_id')}, 错误: {e}")
-                import traceback
-                print(f"错误堆栈: {traceback.format_exc()}")
-                continue
 
         print(f"价格历史记录插入完成: 成功 {success_count} 条")
         return success_count

@@ -378,6 +378,21 @@ export function useDataSource() {
     return enabled ? 'success' : 'warning'
   }
 
+  // 平台 APP 图标（public/icons/platforms/<type>.png），缺图时卡片回退为文字徽标
+  const PLATFORM_ICON_TYPES = ['buff', 'youpin', 'c5game', 'igxe', 'perfectworld', 'csqaq', 'steamdt']
+  const getSourceIcon = (type) => {
+    return PLATFORM_ICON_TYPES.includes(type) ? `/icons/platforms/${type}.png` : ''
+  }
+  const getSourceBadge = (type) => {
+    const badges = {
+      steam: { text: 'S', color: '#1b2838' },
+      steam_login: { text: 'S', color: '#1b2838' },
+      csfloat: { text: 'CF', color: '#1d4ed8' },
+      ecosteam: { text: 'ECO', color: '#0f766e' }
+    }
+    return badges[type] || { text: (getSourceTypeLabel(type) || '?').slice(0, 2).toUpperCase(), color: '#4b5563' }
+  }
+
   const getUpdateFreqLabel = (freq) => {
     const labels = {
       '15min': '每15分钟',
@@ -4293,6 +4308,8 @@ export function useDataSource() {
     isIndependentTypeDisabled,
     getSourceTypeLabel,
     getSourceTypeColor,
+    getSourceIcon,
+    getSourceBadge,
     getUpdateFreqLabel,
     formatTime,
     handleSubmit,

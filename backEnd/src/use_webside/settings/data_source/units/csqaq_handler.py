@@ -58,31 +58,32 @@ class CsqaqHandler:
 
             db = DatabaseManager()
 
-            for item in data:
-                try:
-                    csqaq_id = item.get('id')
-                    market_hash_name = item.get('market_hash_name')
+            with db.transaction():
+                for item in data:
+                    try:
+                        csqaq_id = item.get('id')
+                        market_hash_name = item.get('market_hash_name')
 
-                    if not csqaq_id or not market_hash_name:
+                        if not csqaq_id or not market_hash_name:
+                            failed += 1
+                            continue
+
+                        chk = db.execute_query(
+                            "SELECT 1 FROM weapon_classID WHERE [steam_hash_name] = ? LIMIT 1",
+                            (market_hash_name,),
+                        )
+                        if chk:
+                            db.execute_update(
+                                "UPDATE weapon_classID SET [csqaq_id] = ? WHERE [steam_hash_name] = ?",
+                                (csqaq_id, market_hash_name),
+                            )
+                            updated += 1
+                        else:
+                            failed += 1
+
+                    except Exception:
                         failed += 1
                         continue
-
-                    chk = db.execute_query(
-                        "SELECT 1 FROM weapon_classID WHERE [steam_hash_name] = ? LIMIT 1",
-                        (market_hash_name,),
-                    )
-                    if chk:
-                        db.execute_update(
-                            "UPDATE weapon_classID SET [csqaq_id] = ? WHERE [steam_hash_name] = ?",
-                            (csqaq_id, market_hash_name),
-                        )
-                        updated += 1
-                    else:
-                        failed += 1
-
-                except Exception:
-                    failed += 1
-                    continue
 
             return {
                 'success': True,

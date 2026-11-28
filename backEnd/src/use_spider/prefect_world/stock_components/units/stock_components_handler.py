@@ -30,39 +30,41 @@ class StockComponentsHandler:
             success_count = failed_count = insert_count = update_count = 0
             failed_items = []
 
-            for item_index, item in enumerate(items):
-                try:
-                    filtered_item = {k: (str(v) if v is not None else None) for k, v in item.items() if k in db_fields}
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for item_index, item in enumerate(items):
+                    try:
+                        filtered_item = {k: (str(v) if v is not None else None) for k, v in item.items() if k in db_fields}
 
-                    if 'goods_assetid' not in filtered_item or not filtered_item['goods_assetid']:
+                        if 'goods_assetid' not in filtered_item or not filtered_item['goods_assetid']:
+                            failed_count += 1
+                            failed_items.append({'index': item_index, 'error': '缺少主键 goods_assetid'})
+                            continue
+
+                        goods_assetid = filtered_item['goods_assetid']
+                        existing_record = SteamStockComponentsModel.find_by_id(goods_assetid=goods_assetid)
+
+                        if existing_record:
+                            for k, v in filtered_item.items():
+                                setattr(existing_record, k, v)
+                            if existing_record.save():
+                                success_count += 1
+                                update_count += 1
+                            else:
+                                failed_count += 1
+                                failed_items.append({'index': item_index, 'goods_assetid': goods_assetid, 'error': '更新记录失败'})
+                        else:
+                            new_record = SteamStockComponentsModel(**filtered_item)
+                            if new_record.save():
+                                success_count += 1
+                                insert_count += 1
+                            else:
+                                failed_count += 1
+                                failed_items.append({'index': item_index, 'goods_assetid': goods_assetid, 'error': '插入记录失败'})
+
+                    except Exception as e:
                         failed_count += 1
-                        failed_items.append({'index': item_index, 'error': '缺少主键 goods_assetid'})
-                        continue
-
-                    goods_assetid = filtered_item['goods_assetid']
-                    existing_record = SteamStockComponentsModel.find_by_id(goods_assetid=goods_assetid)
-
-                    if existing_record:
-                        for k, v in filtered_item.items():
-                            setattr(existing_record, k, v)
-                        if existing_record.save():
-                            success_count += 1
-                            update_count += 1
-                        else:
-                            failed_count += 1
-                            failed_items.append({'index': item_index, 'goods_assetid': goods_assetid, 'error': '更新记录失败'})
-                    else:
-                        new_record = SteamStockComponentsModel(**filtered_item)
-                        if new_record.save():
-                            success_count += 1
-                            insert_count += 1
-                        else:
-                            failed_count += 1
-                            failed_items.append({'index': item_index, 'goods_assetid': goods_assetid, 'error': '插入记录失败'})
-
-                except Exception as e:
-                    failed_count += 1
-                    failed_items.append({'index': item_index, 'error': str(e)})
+                        failed_items.append({'index': item_index, 'error': str(e)})
 
             return jsonify({'code': 0, 'message': 'success', 'result': {'total': total_count, 'success': success_count, 'failed': failed_count, 'insert_count': insert_count, 'update_count': update_count, 'failed_items': failed_items[:20] if failed_items else []}})
 

@@ -71,32 +71,34 @@ class InventoryHistoryHandler:
             success_count = 0
             failed_count = 0
 
-            for i in items:
-                try:
-                    inventory_record = SteamInventoryHistoryModel()
-                    inventory_record.instanceid = i.get('instanceid')
-                    inventory_record.classid = i.get('classid')
-                    inventory_record.ID = item_ID
-                    inventory_record.order_time = order_time
-                    inventory_record.trade_title = trade_title
-                    inventory_record.appid = i.get('appid')
-                    inventory_record.item_name = i.get('item_name')
-                    inventory_record.weapon_name = i.get('weapon_name')
-                    inventory_record.weapon_type = i.get('weapon_type')
-                    inventory_record.float_range = i.get('float_range')
-                    inventory_record.trade_type = trade_type
-                    inventory_record.data_user = data_user
-                    inventory_record.market_hash_name = i.get('market_hash_name')
-                    inventory_record.rename = i.get('rename')
-                    inventory_record.sticker = i.get('sticker')
-                    inventory_record.pendant = i.get('pendant')
-                    if inventory_record.save():
-                        success_count += 1
-                    else:
+            from src.db_manager.database import DatabaseManager
+            with DatabaseManager().transaction():
+                for i in items:
+                    try:
+                        inventory_record = SteamInventoryHistoryModel()
+                        inventory_record.instanceid = i.get('instanceid')
+                        inventory_record.classid = i.get('classid')
+                        inventory_record.ID = item_ID
+                        inventory_record.order_time = order_time
+                        inventory_record.trade_title = trade_title
+                        inventory_record.appid = i.get('appid')
+                        inventory_record.item_name = i.get('item_name')
+                        inventory_record.weapon_name = i.get('weapon_name')
+                        inventory_record.weapon_type = i.get('weapon_type')
+                        inventory_record.float_range = i.get('float_range')
+                        inventory_record.trade_type = trade_type
+                        inventory_record.data_user = data_user
+                        inventory_record.market_hash_name = i.get('market_hash_name')
+                        inventory_record.rename = i.get('rename')
+                        inventory_record.sticker = i.get('sticker')
+                        inventory_record.pendant = i.get('pendant')
+                        if inventory_record.save():
+                            success_count += 1
+                        else:
+                            failed_count += 1
+                    except Exception as item_error:
                         failed_count += 1
-                except Exception as item_error:
-                    failed_count += 1
-                    print(f"处理单条记录异常: {item_error}\n{traceback.format_exc()}")
+                        print(f"处理单条记录异常: {item_error}\n{traceback.format_exc()}")
 
             if success_count > 0 or len(items) == 0:
                 try:
