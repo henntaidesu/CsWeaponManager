@@ -51,6 +51,7 @@ export default function useSteamForm(props, { emit }) {
                 steamInventoryCookies: inventoryCookies,
                 cookies: inventoryCookies,
                 steamID: response.data.data?.steam_id || props.form.steamID,
+                steamName: response.data.data?.persona_name || props.form.steamName || '',
                 steamLoginSuccess: true,
                 steamLoginMessage: response.data.data?.steam_id ? '✅ 扫码登录成功！SteamID已自动填入' : '✅ 扫码登录成功！'
               })
@@ -137,6 +138,7 @@ export default function useSteamForm(props, { emit }) {
             steamInventoryCookies: inventoryCookies,
             cookies: inventoryCookies,
             steamID: steamIdFromResp || props.form.steamID,
+            steamName: result.persona_name || props.form.steamName || '',
             steamLoginMessage: steamIdFromResp
               ? '✅ Steam登录成功！Cookie与SteamID已获取'
               : '✅ Steam登录成功！Cookie已获取，请填写SteamID',

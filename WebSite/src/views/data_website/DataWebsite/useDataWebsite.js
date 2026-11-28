@@ -1,10 +1,11 @@
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, inject } from 'vue'
 import { useRouter } from 'vue-router'
 
 export function useDataWebsite() {
   const router = useRouter()
   const sidebarCollapsed = ref(false)
-  const isMainSidebarCollapsed = ref(false)
+  // 主侧边栏收缩状态由 Layout provide
+  const isMainSidebarCollapsed = inject('mainSidebarCollapsed', ref(false))
 
   const navigateTo = (path) => {
     router.push(path)
@@ -20,39 +21,6 @@ export function useDataWebsite() {
       sidebarCollapsed.value = true
     }
   }
-
-  // 监听主侧边栏的状态变化
-  const checkMainSidebarState = () => {
-    const mainSidebar = document.querySelector('.sidebar')
-    if (mainSidebar) {
-      isMainSidebarCollapsed.value = mainSidebar.classList.contains('collapsed')
-    }
-  }
-
-  // 使用 MutationObserver 监听主侧边栏的 class 变化
-  let observer = null
-
-  onMounted(() => {
-    checkMainSidebarState()
-
-    const mainSidebar = document.querySelector('.sidebar')
-    if (mainSidebar) {
-      observer = new MutationObserver(() => {
-        checkMainSidebarState()
-      })
-
-      observer.observe(mainSidebar, {
-        attributes: true,
-        attributeFilter: ['class']
-      })
-    }
-  })
-
-  onUnmounted(() => {
-    if (observer) {
-      observer.disconnect()
-    }
-  })
 
   return {
     sidebarCollapsed,

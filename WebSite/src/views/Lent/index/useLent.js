@@ -1,7 +1,6 @@
-import { ref, computed, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { apiUrls } from '@/config/api'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 
 export function useLent() {
   const loading = ref(false)
@@ -1389,17 +1388,8 @@ export function useLent() {
     }
   }
 
-  // 设备类型监听取消函数
-  let unwatchDevice = null
 
   onMounted(async () => {
-    // 应用设备类型类到 body
-    const deviceType = applyDeviceClass()
-
-    // 监听设备类型变化
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     // 优化：先加载主数据，其他数据按需加载
     // 立即加载主数据和统计
     const criticalRequests = [
@@ -1423,12 +1413,6 @@ export function useLent() {
     await Promise.allSettled(criticalRequests)
   })
 
-  onUnmounted(() => {
-    // 取消设备类型监听
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
-  })
 
   onBeforeUnmount(() => {
     dataController.value?.abort()

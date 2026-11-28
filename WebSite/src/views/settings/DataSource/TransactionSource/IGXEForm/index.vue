@@ -39,6 +39,9 @@
       @success="onPhoneLoginSuccess"
     />
 
+    <!-- 自动化配置（由数据源页面传入，仅编辑模式） -->
+    <slot name="automation" />
+
     <!-- 基础配置 -->
     <el-collapse v-model="basicCollapse" style="margin-bottom: 20px;">
       <el-collapse-item title="基础配置" name="basic">

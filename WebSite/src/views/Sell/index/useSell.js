@@ -1,7 +1,6 @@
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { apiUrls } from '@/config/api'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 
 export function useSell() {
   const loading = ref(false)
@@ -1417,17 +1416,8 @@ export function useSell() {
     })
   }
 
-  // 设备类型监听取消函数
-  let unwatchDevice = null
 
   onMounted(() => {
-    // 应用设备类型类到 body
-    const deviceType = applyDeviceClass()
-
-    // 监听设备类型变化
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     loadSellData()
     loadWeaponTypes()
     loadFloatRanges()
@@ -1435,12 +1425,6 @@ export function useSell() {
     loadStatusSubList()
   })
 
-  onUnmounted(() => {
-    // 取消设备类型监听
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
-  })
 
   return {
     loading,

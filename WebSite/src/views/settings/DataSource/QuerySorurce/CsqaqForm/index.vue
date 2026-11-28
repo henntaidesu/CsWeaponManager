@@ -1,5 +1,8 @@
 <template>
   <div class="csqaq-form">
+    <!-- 自动化配置（由数据源页面传入，仅编辑模式） -->
+    <slot name="automation" />
+
     <el-collapse v-model="collapseState">
       <el-collapse-item title="CSQAQ配置" name="config">
         <el-form-item label="ApiToken" required>

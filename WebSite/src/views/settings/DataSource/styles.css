@@ -252,7 +252,17 @@
 }
 
 .source-fetch-btn {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 编辑对话框中的自动化表单项 */
+.edit-automation-item {
+  margin-bottom: 20px;
+}
+
+.edit-automation-item :deep(.el-form-item__content) {
+  display: block;
 }
 
 .source-details {
@@ -415,6 +425,9 @@
 
 .steam-group-header-right {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .add-source-button {

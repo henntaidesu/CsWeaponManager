@@ -107,6 +107,9 @@
       style="margin-top: 10px;"
     />
 
+    <!-- 自动化配置（由数据源页面传入，仅编辑模式） -->
+    <slot name="automation" />
+
     <!-- Steam配置 -->
     <el-collapse v-model="collapseState" :style="isEditMode ? '' : 'margin-top: 20px;'">
       <el-collapse-item title="Steam配置" name="config">

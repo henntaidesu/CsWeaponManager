@@ -5,7 +5,6 @@ import axios from 'axios'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
 import PlatformSelectDialog from '../PlatformSelectDialog/index.vue'
 import RentFormYYYP from '../RentFormYYYP/index.vue'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 import { buffNetPrice } from '@/utils/platformFee.js'
 
 export function useInventory() {
@@ -2692,17 +2691,8 @@ export function useInventory() {
     }
   })
 
-  // 设备类型监听取消函数
-  let unwatchDevice = null
 
   onMounted(async () => {
-    // 应用设备类型类到 body
-    const deviceType = applyDeviceClass()
-
-    // 监听设备类型变化
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     await loadSteamIdList()
     if (selectedSteamId.value) {
       loadInventoryData(true)
@@ -2729,10 +2719,6 @@ export function useInventory() {
 
   // 组件卸载时清理观察器
   onUnmounted(() => {
-    // 取消设备类型监听
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
 
     if (imageObserver) {
       imageObserver.disconnect()

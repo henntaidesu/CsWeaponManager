@@ -118,6 +118,7 @@ export function useDataSource() {
     systemVersion: '',
     systemType: '',
     steamID: '',
+    steamName: '', // Steam昵称（登录时获取）
     // Steam特有字段
     cookies: '',
     steamBaseCookies: '',
@@ -212,6 +213,7 @@ export function useDataSource() {
     systemVersion: '',
     systemType: '',
     steamID: '',
+    steamName: '', // Steam昵称（登录时获取）
     // Steam特有字段
     cookies: '',
     steamBaseCookies: '',
@@ -361,7 +363,7 @@ export function useDataSource() {
     const labels = {
       steam: 'Steam市场',
       steam_login: 'Steam市场(登录)',
-      perfectworld: '完美世界APP',
+      perfectworld: '完美世界',
       buff: '网易BUFF',
       youpin: '悠悠有品',
       csfloat: 'CsFloat',
@@ -374,20 +376,25 @@ export function useDataSource() {
     return labels[type] || type
   }
 
+  // 分组标题：优先显示 Steam 登录时记录的昵称，没有则回退显示 SteamID
+  const getSteamGroupName = (steamID, group) => {
+    if (steamID === '未设置') return 'SteamID: 未设置'
+    const named = (group || []).find(s => s.config?.steamName)
+    return named ? named.config.steamName : `SteamID: ${steamID}`
+  }
+
   const getSourceTypeColor = (enabled) => {
     return enabled ? 'success' : 'warning'
   }
 
   // 平台 APP 图标（public/icons/platforms/<type>.png），缺图时卡片回退为文字徽标
-  const PLATFORM_ICON_TYPES = ['buff', 'youpin', 'c5game', 'igxe', 'perfectworld', 'csqaq', 'steamdt']
+  const PLATFORM_ICON_TYPES = ['steam', 'csfloat', 'buff', 'youpin', 'c5game', 'igxe', 'perfectworld', 'csqaq', 'steamdt']
   const getSourceIcon = (type) => {
+    if (type === 'steam_login') type = 'steam'
     return PLATFORM_ICON_TYPES.includes(type) ? `/icons/platforms/${type}.png` : ''
   }
   const getSourceBadge = (type) => {
     const badges = {
-      steam: { text: 'S', color: '#1b2838' },
-      steam_login: { text: 'S', color: '#1b2838' },
-      csfloat: { text: 'CF', color: '#1d4ed8' },
       ecosteam: { text: 'ECO', color: '#0f766e' }
     }
     return badges[type] || { text: (getSourceTypeLabel(type) || '?').slice(0, 2).toUpperCase(), color: '#4b5563' }
@@ -766,6 +773,7 @@ export function useDataSource() {
           inventoryCookies,
           cookies: inventoryCookies,
           steamID: inputForm.value.steamID,
+          steamName: inputForm.value.steamName || '',
           steamCookieMethod: inputForm.value.steamCookieMethod, // 记录获取方式
           steamUsername: inputForm.value.steamUsername || '',
           steamPassword: inputForm.value.steamPassword || '',
@@ -780,6 +788,7 @@ export function useDataSource() {
           inventoryCookies,
           cookies: inventoryCookies,
           steamID: inputForm.value.steamID,
+          steamName: inputForm.value.steamName || '',
           steamUsername: inputForm.value.steamUsername,
           steamPassword: inputForm.value.steamPassword,
           sleep_time: '6000'
@@ -1419,6 +1428,7 @@ export function useDataSource() {
       systemVersion: '',
       systemType: '',
       steamID: '',
+      steamName: '', // Steam昵称（登录时获取）
       // Steam特有字段
       cookies: '',
       steamBaseCookies: '',
@@ -2174,6 +2184,7 @@ export function useDataSource() {
       editForm.value.steamInventoryCookies = inventoryCookies
       editForm.value.cookies = inventoryCookies
       editForm.value.steamID = config.steamID || ''
+      editForm.value.steamName = config.steamName || ''
       // 使用配置中记录的 Cookie 获取方式，支持 password
       const cookieMethod = config.steamCookieMethod || 'qrcode'
       editForm.value.steamCookieMethod = cookieMethod
@@ -2188,6 +2199,7 @@ export function useDataSource() {
       editForm.value.steamInventoryCookies = inventoryCookies
       editForm.value.cookies = inventoryCookies
       editForm.value.steamID = config.steamID || ''
+      editForm.value.steamName = config.steamName || ''
       // 如果有steamCookieMethod则使用，否则根据是否有用户名密码来判断
       let cookieMethod
       if (config.steamCookieMethod) {
@@ -2357,6 +2369,7 @@ export function useDataSource() {
       systemVersion: '',
       systemType: '',
       steamID: '',
+      steamName: '', // Steam昵称（登录时获取）
       // Steam特有字段
       cookies: '',
       steamCookieMethod: 'qrcode',
@@ -3367,6 +3380,7 @@ export function useDataSource() {
           inventoryCookies,
           cookies: inventoryCookies,
           steamID: editForm.value.steamID,
+          steamName: editForm.value.steamName || '',
           steamCookieMethod: editForm.value.steamCookieMethod, // 记录获取方式
           steamUsername: editForm.value.steamUsername || '',
           steamPassword: editForm.value.steamPassword || '',
@@ -3447,6 +3461,7 @@ export function useDataSource() {
           inventoryCookies,
           cookies: inventoryCookies,
           steamID: editForm.value.steamID,
+          steamName: editForm.value.steamName || '',
           steamCookieMethod: editForm.value.steamCookieMethod, // 记录获取方式
           steamUsername: editForm.value.steamUsername || '',
           steamPassword: editForm.value.steamPassword || '',
@@ -3678,6 +3693,9 @@ export function useDataSource() {
         if (steamIdFromResp) {
           inputForm.value.steamID = steamIdFromResp
         }
+        if (result.persona_name) {
+          inputForm.value.steamName = result.persona_name
+        }
         inputForm.value.steamLoginMessage = steamIdFromResp
           ? '✅ Steam登录成功！Cookie与SteamID已获取'
           : '✅ Steam登录成功！Cookie已获取，请填写SteamID'
@@ -3784,6 +3802,9 @@ export function useDataSource() {
             if (response.data.data?.steam_id) {
               inputForm.value.steamID = response.data.data.steam_id
             }
+            if (response.data.data?.persona_name) {
+              inputForm.value.steamName = response.data.data.persona_name
+            }
             inputForm.value.steamLoginSuccess = true
             
             // 显示成功消息
@@ -3878,6 +3899,9 @@ export function useDataSource() {
             if (response.data.data?.steam_id) {
               editForm.value.steamID = response.data.data.steam_id
             }
+            if (response.data.data?.persona_name) {
+              editForm.value.steamName = response.data.data.persona_name
+            }
             
             clearInterval(steamQRCheckTimer.value)
             ElMessage.success('Steam扫码登录成功！基础/库存Cookies 与 SteamID 已更新')
@@ -3946,6 +3970,9 @@ export function useDataSource() {
         editForm.value.cookies = inventoryCookies
         if (steamIdFromResp) {
           editForm.value.steamID = steamIdFromResp
+        }
+        if (result.persona_name) {
+          editForm.value.steamName = result.persona_name
         }
         ElMessage.success(steamIdFromResp ? 'Steam重新登录成功，已自动填入SteamID' : 'Steam重新登录成功！请手动输入SteamID')
       } else if (result.requires_twofactor) {
@@ -4308,6 +4335,7 @@ export function useDataSource() {
     isIndependentTypeDisabled,
     getSourceTypeLabel,
     getSourceTypeColor,
+    getSteamGroupName,
     getSourceIcon,
     getSourceBadge,
     getUpdateFreqLabel,

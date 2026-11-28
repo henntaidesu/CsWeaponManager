@@ -23,13 +23,23 @@
             <div class="card">
               <div class="steam-group-header">
                 <div class="steam-group-header-left">
-                  <h4>
+                  <h4 :title="steamID === '未设置' ? '' : `SteamID: ${steamID}`">
                     <el-icon><User /></el-icon>
-                    SteamID: {{ steamID === '未设置' ? '未设置' : steamID }}
+                    {{ getSteamGroupName(steamID, group) }}
                     <el-tag size="small" type="info" style="margin-left: 10px;">{{ group.length }} 个数据源</el-tag>
                   </h4>
                 </div>
                 <div class="steam-group-header-right">
+                  <el-button
+                    v-if="getGroupAutomations(group, steamID).length"
+                    size="small"
+                    type="danger"
+                    plain
+                    :loading="automation.stoppingGroup === `steam:${steamID}`"
+                    @click="automation.stopGroupTasks(`steam:${steamID}`, getGroupAutomations(group, steamID))"
+                  >
+                    一键停止自动化
+                  </el-button>
                   <div class="add-source-button" @click="openAddDialog(steamID)">
                     <el-icon :size="20"><Plus /></el-icon>
                     <span>添加数据源</span>
@@ -97,6 +107,16 @@
                   </h4>
                 </div>
                 <div class="steam-group-header-right">
+                  <el-button
+                    v-if="getGroupAutomations(independentDataSources).length"
+                    size="small"
+                    type="danger"
+                    plain
+                    :loading="automation.stoppingGroup === 'independent'"
+                    @click="automation.stopGroupTasks('independent', getGroupAutomations(independentDataSources))"
+                  >
+                    一键停止自动化
+                  </el-button>
                   <div class="add-source-button" @click="openAddIndependentDataSource">
                     <el-icon :size="20"><Plus /></el-icon>
                     <span>添加独立数据源</span>
@@ -174,7 +194,7 @@
           <el-select v-model="editForm.type" placeholder="选择数据源类型" style="width: 100%;" disabled>
             <el-option label="Steam市场" value="steam" />
             <el-option label="Steam市场(登录)" value="steam_login" />
-            <el-option label="完美世界APP" value="perfectworld" />
+            <el-option label="完美世界" value="perfectworld" />
             <el-option label="网易BUFF" value="buff" />
             <el-option label="悠悠有品" value="youpin" />
             <el-option label="CsFloat" value="csfloat" />
@@ -194,7 +214,13 @@
           @update:form="Object.assign(editForm, $event)"
           @update:proxyAddress="proxyAddress = $event"
           @token-success="handleEditSubmit"
-        />
+        >
+          <template v-if="editingSource && automation.hasSourceAutomation(editingSource)" #automation>
+            <el-form-item label="自动化" class="edit-automation-item">
+              <AutomationList :key="editingSource.dataID" :automation="automation" :items="editingAutomations" />
+            </el-form-item>
+          </template>
+        </YoupinForm>
 
         <!-- BUFF特有配置 -->
         <BuffForm
@@ -206,7 +232,13 @@
           @update:form="Object.assign(editForm, $event)"
           @update:proxyAddress="proxyAddress = $event"
           @token-success="handleEditSubmit"
-        />
+        >
+          <template v-if="editingSource && automation.hasSourceAutomation(editingSource)" #automation>
+            <el-form-item label="自动化" class="edit-automation-item">
+              <AutomationList :key="editingSource.dataID" :automation="automation" :items="editingAutomations" />
+            </el-form-item>
+          </template>
+        </BuffForm>
 
         <!-- Steam特有配置 -->
         <SteamForm
@@ -215,7 +247,13 @@
           :is-edit-mode="true"
           @update:form="Object.assign(editForm, $event)"
           @token-success="handleEditSubmit"
-        />
+        >
+          <template v-if="editingSource && automation.hasSourceAutomation(editingSource)" #automation>
+            <el-form-item label="自动化" class="edit-automation-item">
+              <AutomationList :key="editingSource.dataID" :automation="automation" :items="editingAutomations" />
+            </el-form-item>
+          </template>
+        </SteamForm>
 
         <!-- 完美世界APP特有配置 -->
         <PerfectWorldForm
@@ -263,7 +301,13 @@
           @update:form="Object.assign(editForm, $event)"
           @update:proxyAddress="proxyAddress = $event"
           @token-success="handleEditSubmit"
-        />
+        >
+          <template v-if="editingSource && automation.hasSourceAutomation(editingSource)" #automation>
+            <el-form-item label="自动化" class="edit-automation-item">
+              <AutomationList :key="editingSource.dataID" :automation="automation" :items="editingAutomations" />
+            </el-form-item>
+          </template>
+        </IGXEForm>
 
         <!-- CSQAQ特有配置 -->
         <CsqaqForm
@@ -271,7 +315,13 @@
           :form="editForm"
           :is-edit-mode="true"
           @update:form="Object.assign(editForm, $event)"
-        />
+        >
+          <template v-if="editingSource" #automation>
+            <el-form-item label="自动化" class="edit-automation-item">
+              <AutomationList :key="editingSource.dataID" :automation="automation" :items="editingAutomations" />
+            </el-form-item>
+          </template>
+        </CsqaqForm>
 
         <!-- SteamDT特有配置 -->
         <SteamdtForm
@@ -298,6 +348,8 @@
             <el-input-number v-model="editForm.sleepTime" :min="1" :max="86400" style="width: 100%;" />
           </el-form-item>
         </template>
+
+        <!-- 自动化配置（原「自动化管理」页面中该数据源的任务） -->
 
         <el-form-item v-if="['youpin', 'buff', 'steam', 'csfloat', 'c5game', 'csqaq', 'steamdt', 'igxe', 'ecosteam'].includes(editForm.type)" label="数据源状态">
           <el-switch v-model="editForm.enabled" @change="toggleEditSourceStatus" />
@@ -408,11 +460,11 @@
             </el-option>
             <el-option 
               v-if="!isIndependentDataSourceMode"
-              label="完美世界APP" 
+              label="完美世界" 
               value="perfectworld" 
               :disabled="isTypeDisabled('perfectworld')"
             >
-              <span>完美世界APP</span>
+              <span>完美世界</span>
               <span v-if="isTypeDisabled('perfectworld')" style="color: var(--text-secondary); font-size: 12px; margin-left: 10px;">(已存在)</span>
             </el-option>
             <el-option 
@@ -1518,9 +1570,11 @@
 
 
 <script>
-import { ref, computed, nextTick } from 'vue'
+import { ref, reactive, computed, nextTick } from 'vue'
 import { Plus, User, Grid, Loading, CircleCheck, DataAnalysis, Setting } from '@element-plus/icons-vue'
 import { useDataSource } from './useDataSource.js'
+import { useSourceAutomation } from './Automation/useSourceAutomation.js'
+import AutomationList from './Automation/AutomationList.vue'
 import SteamForm from './TransactionSource/SteamForm/index.vue'
 import YoupinForm from './TransactionSource/YoupinForm/index.vue'
 import BuffForm from './TransactionSource/BuffForm/index.vue'
@@ -1541,6 +1595,7 @@ export default {
     CircleCheck,
     DataAnalysis,
     Setting,
+    AutomationList,
     SteamForm,
     YoupinForm,
     BuffForm,
@@ -1553,6 +1608,28 @@ export default {
   },
   setup() {
     const dsData = useDataSource()
+    // reactive 包一层，模板/子组件中可直接访问其中的 ref（自动解包）
+    const automation = reactive(useSourceAutomation(dsData.dataSources))
+    // 编辑对话框当前数据源（用于展示其自动化配置）
+    const editingSource = computed(() =>
+      dsData.dataSources.value.find(s => s.dataID === dsData.editingSourceId.value) || null
+    )
+    // 某个数据源组内已创建的自动化（一键停止用）；传 steamID 时含该账号的自动搜索饰品
+    const getGroupAutomations = (sources, steamID) => {
+      const items = sources.flatMap(s => automation.getSourceAutomations(s))
+      if (steamID && steamID !== '未设置') items.push(...automation.getAccountAutomations(steamID))
+      return items.filter(i => i.task)
+    }
+    // Steam 数据源额外带上该账号的自动搜索饰品（仅已配置搜索配置的）
+    const editingAutomations = computed(() => {
+      const source = editingSource.value
+      if (!source) return []
+      const items = automation.getSourceAutomations(source)
+      if (source.type === 'steam' && source.steamID) {
+        items.push(...automation.getAccountAutomations(source.steamID).filter(i => i.available))
+      }
+      return items
+    })
 
     // 首次数据获取弹窗状态
     const firstFetchDialogVisible = ref(false)
@@ -1728,6 +1805,10 @@ export default {
 
     return {
       ...dsData,
+      automation,
+      editingSource,
+      editingAutomations,
+      getGroupAutomations,
       firstFetchDialogVisible,
       firstFetchLimitMode,
       firstFetchLimitCount,

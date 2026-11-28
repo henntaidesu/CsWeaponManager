@@ -7,6 +7,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import 'element-plus/dist/index.css'
 import './assets/css/global.css'
+import { watchDeviceType } from './utils/deviceDetect.js'
 
 // 忽略 ResizeObserver 错误
 const debounce = (fn, delay) => {
@@ -72,6 +73,9 @@ app.config.errorHandler = (err, vm, info) => {
 }
 
 dayjs.locale('zh-cn')
+
+// 全局只注册一次：给 body 加设备类型 class，并在窗口尺寸跨档时更新
+watchDeviceType()
 
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })

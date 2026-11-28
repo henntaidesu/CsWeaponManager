@@ -1,19 +1,18 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import Layout from '@/views/Layout/index/index.vue'
-import Home from '@/views/Home/index.vue'
-import ItemSearch from '@/views/ItemSearch/index/index.vue'
-import Buy from '@/views/Buy/index.vue'
-import Sell from '@/views/Sell/index/index.vue'
-import Pnl from '@/views/Pnl/index/index.vue'
-import OnSaleContainer from '@/views/on_sale/OnSaleContainer/index.vue'
-import Rental from '@/views/Rental/index/index.vue'
-import Lent from '@/views/Lent/index/index.vue'
-import Inventory from '@/views/Inventory/index/index.vue'
-import StockComponents from '@/views/StockComponents/index/index.vue'
-import Settings from '@/views/settings/index/index.vue'
-import DataWebsite from '@/views/data_website/DataWebsite/index.vue'
-import DataSpider from '@/views/data_spider/DataSpider/index.vue'
-import Login from '@/views/Login/index/index.vue'
+const Home = () => import('@/views/Home/index.vue')
+const ItemSearch = () => import('@/views/ItemSearch/index/index.vue')
+const Buy = () => import('@/views/Buy/index.vue')
+const Sell = () => import('@/views/Sell/index/index.vue')
+const Pnl = () => import('@/views/Pnl/index/index.vue')
+const OnSaleContainer = () => import('@/views/on_sale/OnSaleContainer/index.vue')
+const Rental = () => import('@/views/Rental/index/index.vue')
+const Lent = () => import('@/views/Lent/index/index.vue')
+const Inventory = () => import('@/views/Inventory/index/index.vue')
+const StockComponents = () => import('@/views/StockComponents/index/index.vue')
+const Settings = () => import('@/views/settings/index/index.vue')
+const DataSpider = () => import('@/views/data_spider/DataSpider/index.vue')
+const Login = () => import('@/views/Login/index/index.vue')
 import axios from 'axios'
 import { apiUrls } from '@/config/api'
 
@@ -144,12 +143,6 @@ const routes = [
             name: 'DataSource',
             component: () => import('@/views/settings/DataSource/index.vue'),
             meta: { title: '数据来源' }
-          },
-          {
-            path: 'auto-manager',
-            name: 'AutoManager',
-            component: () => import('@/views/settings/Automate_management/index.vue'),
-            meta: { title: '自动化管理' }
           },
           {
             path: 'steam-inventory-history',
@@ -290,15 +283,26 @@ async function checkLoginStatus() {
 }
 
 function clearLocalLoginState() {
+  authVerified = false
   localStorage.removeItem('isLoggedIn')
   localStorage.removeItem('username')
   localStorage.removeItem('loginTime')
 }
 
+// 本次页面加载内是否已通过登录检查（刷新页面、退出登录或收到 401 时重置）
+let authVerified = false
+
 // 全局路由守卫
 router.beforeEach(async (to, from, next) => {
   // 如果是登录页面，直接通过
   if (to.path === '/login') {
+    authVerified = false
+    next()
+    return
+  }
+
+  // 已确认过登录状态的会话内跳转不再请求服务端：会话中途失效时接口会返回 401，由下方拦截器跳回登录页
+  if (authVerified) {
     next()
     return
   }
@@ -306,6 +310,7 @@ router.beforeEach(async (to, from, next) => {
   const { required, sessionValid } = await checkLoginStatus()
 
   if (!required || sessionValid) {
+    authVerified = true
     next()
     return
   }

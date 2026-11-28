@@ -1,9 +1,8 @@
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 import { postChangePrice } from '@/utils/lowPriceConfirm.js'
 
 export function useOnSaleBuff() {
@@ -410,14 +409,8 @@ export function useOnSaleBuff() {
     return diff >= 0 ? 'price-profit' : 'price-loss'
   }
 
-  let unwatchDevice = null
 
   onMounted(() => {
-    const deviceType = applyDeviceClass()
-
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     loadAccountList()
   })
 
@@ -428,11 +421,6 @@ export function useOnSaleBuff() {
     }
   })
 
-  onUnmounted(() => {
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
-  })
 
   return {
     tradeTypes,

@@ -1,10 +1,9 @@
-import { ref, onMounted, onUnmounted, computed, provide, watch } from 'vue'
+import { ref, onMounted, computed, provide, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import { CaretRight, CaretBottom, Refresh, Check, Loading } from '@element-plus/icons-vue'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 import { escapeHtml, safeImgUrl } from '@/utils/escapeHtml.js'
 
 export function useItemSearch() {
@@ -2797,15 +2796,9 @@ export function useItemSearch() {
   provide('isCommoditySelected', isCommoditySelected)
   provide('getWeaponImage', getWeaponImage)
 
-  let unwatchDevice = null
 
   // 页面加载时获取Steam ID列表
   onMounted(async () => {
-    const deviceType = applyDeviceClass()
-
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     await loadSteamIdList()
 
     // 检查 URL 参数中是否有 keyword，如果有则自动搜索
@@ -2820,11 +2813,6 @@ export function useItemSearch() {
     }
   })
 
-  onUnmounted(() => {
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
-  })
 
   return {
     // Icons

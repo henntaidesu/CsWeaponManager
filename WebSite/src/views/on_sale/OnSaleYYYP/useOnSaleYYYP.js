@@ -1,10 +1,9 @@
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { API_CONFIG, apiUrls } from '@/config/api.js'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 import { postChangePrice } from '@/utils/lowPriceConfirm.js'
 import RentFormYYYP from '@/views/Inventory/RentFormYYYP/index.vue'
 import OfferProcessing from './OfferProcessing/index.vue'
@@ -2043,22 +2042,11 @@ export default {
       loadOnSaleData()
     })
 
-    let unwatchDevice = null
 
     onMounted(() => {
-      const deviceType = applyDeviceClass()
-
-      unwatchDevice = watchDeviceType((newDeviceType) => {
-      })
-
       loadAccountList()
     })
 
-    onUnmounted(() => {
-      if (unwatchDevice) {
-        unwatchDevice()
-      }
-    })
 
     return {
       loading,

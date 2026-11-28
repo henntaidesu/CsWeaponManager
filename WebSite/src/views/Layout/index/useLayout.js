@@ -1,9 +1,8 @@
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, onMounted, watch, provide } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import axios from 'axios'
 import { apiUrls } from '@/config/api'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 
 export function useLayout() {
   const router = useRouter()
@@ -12,7 +11,7 @@ export function useLayout() {
   const isCollapsed = ref(false) // 默认展开状态
   const isLoggedIn = ref(false)
   const username = ref('')
-  const menuItems = ref([
+  const menuItems = [
     {
       path: '/home',
       title: '主页',
@@ -94,29 +93,19 @@ export function useLayout() {
     //   title: '设置',
     //   icon: '/icons/setting.png'
     // }
-  ])
+  ]
 
-  let unwatchDevice = null
+  // 供二级菜单页面（设置 / 正在出售 / 数据挖掘）获取主侧边栏收缩状态
+  provide('mainSidebarCollapsed', isCollapsed)
 
   onMounted(() => {
-    const deviceType = applyDeviceClass()
-
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     // 检查登录状态
     isLoggedIn.value = localStorage.getItem('isLoggedIn') === 'true'
     username.value = localStorage.getItem('username') || '用户'
   })
 
-  onUnmounted(() => {
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
-  })
-
-  // 监听路由变化，切换页面时自动收缩侧边栏
-  watch(route, () => {
+  // 监听路由变化，切换页面时自动收缩侧边栏（只看 path，query 变化不触发）
+  watch(() => route.path, () => {
     isCollapsed.value = true
   })
 

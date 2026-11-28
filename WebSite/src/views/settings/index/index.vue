@@ -18,15 +18,6 @@
             <span>数据来源</span>
           </li>
           <li 
-            :class="{ active: $route.name === 'AutoManager' }"
-            @click="navigateTo('/settings/auto-manager')"
-          >
-            <el-icon :size="18">
-              <Timer />
-            </el-icon>
-            <span>自动化管理</span>
-          </li>
-          <li 
             :class="{ active: $route.name === 'SteamInventoryHistory' }"
             @click="navigateTo('/settings/steam-inventory-history')"
           >
@@ -135,7 +126,7 @@
 
 
 <script setup>
-import { SetUp, Setting, Box, Timer, DataBoard, ArrowLeft, ArrowRight, ChatLineRound, Refresh, BellFilled, Lock } from '@element-plus/icons-vue'
+import { SetUp, Setting, Box, DataBoard, ArrowLeft, ArrowRight, ChatLineRound, Refresh, BellFilled, Lock } from '@element-plus/icons-vue'
 import { useSettings } from './useSettings.js'
 
 const {

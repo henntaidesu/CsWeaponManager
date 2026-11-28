@@ -2,7 +2,6 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { apiUrls } from '@/config/api.js'
-import { applyDeviceClass, watchDeviceType } from '@/utils/deviceDetect.js'
 
 export function useStockComponents() {
   const STORAGE_KEYS = {
@@ -1788,14 +1787,8 @@ export function useStockComponents() {
     popoverItem.value = null
   }
 
-  let unwatchDevice = null
 
   onMounted(async () => {
-    const deviceType = applyDeviceClass()
-
-    unwatchDevice = watchDeviceType((newDeviceType) => {
-    })
-
     await loadSteamIdList()
     if (selectedSteamId.value) {
       await loadInventoryComponents()
@@ -1820,9 +1813,6 @@ export function useStockComponents() {
   })
 
   onUnmounted(() => {
-    if (unwatchDevice) {
-      unwatchDevice()
-    }
     if (imageObserver) {
       imageObserver.disconnect()
       imageObserver = null
